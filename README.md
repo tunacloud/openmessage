@@ -231,6 +231,7 @@ The web UI runs at `http://localhost:7007` when the server is started. It provid
 - Favorites rail and thread-level shortcuts
 - Route-aware compose, send, reply, forward, react, and send later
 - GIF picker, emoji picker, media upload, drag/drop attachments, paste attachments, captions, and attachment previews
+- Type an emoji shortcode such as `:+1:` or `:tada:` and press Enter to send it as emoji. Use the arrow keys and Tab to insert a suggestion, or search by shortcode in the emoji picker. Type `\:heart:` to send `:heart:` as text. Unknown codes, shortcodes in links, and skin tones without a compatible emoji stay as typed.
 - Link previews and document/file cards
 - Browser-side queued sends for temporarily disconnected routes
 - Contact popovers, copied numbers, person-level summaries, tags, and reach-out cadence

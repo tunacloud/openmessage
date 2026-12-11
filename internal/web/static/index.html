@@ -5426,6 +5426,66 @@ body::after {
   aspect-ratio: 1;
 }
 
+.compose-shortcode-popup {
+  position: absolute;
+  left: 12px;
+  bottom: calc(100% + var(--compose-popover-bottom-offset, 8px));
+  z-index: 70;
+  width: min(300px, calc(100% - 24px));
+  max-height: var(--compose-popover-max-height, calc(100vh - 260px));
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 24%);
+}
+
+.compose-shortcode-popup:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+}
+
+.compose-shortcode-list {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px;
+}
+
+.compose-shortcode-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.compose-shortcode-option[aria-selected="true"],
+.compose-shortcode-option:hover {
+  background: var(--accent-dim);
+}
+
+.compose-shortcode-glyph {
+  font-size: 20px;
+}
+
+.compose-shortcode-name {
+  overflow-wrap: anywhere;
+}
+
+.compose-shortcode-hint {
+  padding: 5px 12px;
+  border-top: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
 .gif-compose-panel {
   position: absolute;
   left: 58px;
@@ -6540,7 +6600,7 @@ body::after {
         <button class="emoji-compose-btn" id="compose-emoji-btn" type="button" title="Insert emoji" aria-label="Insert emoji" aria-expanded="false" aria-controls="compose-emoji-panel">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>
         </button>
-        <textarea class="compose-input" id="compose-input" placeholder="Write a message..." rows="1" aria-label="Message"></textarea>
+        <textarea class="compose-input" id="compose-input" placeholder="Write a message..." rows="1" aria-label="Message" aria-autocomplete="list" aria-haspopup="listbox"></textarea>
         <button class="schedule-btn" id="schedule-btn" title="Schedule send" aria-label="Schedule send" disabled>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
         </button>
@@ -6549,6 +6609,10 @@ body::after {
         </button>
       </div>
       <div class="emoji-full-panel compose-emoji-panel" id="compose-emoji-panel" role="dialog" aria-label="Emoji picker"></div>
+      <div class="compose-shortcode-popup" id="compose-shortcode-popup" hidden>
+        <div class="compose-shortcode-list" id="compose-shortcode-list" role="listbox" aria-label="Emoji suggestions"></div>
+        <div class="compose-shortcode-hint" id="compose-shortcode-hint">Tab to insert · Esc to dismiss</div>
+      </div>
       <div class="gif-compose-panel" id="compose-gif-panel" role="dialog" aria-label="GIF picker"></div>
     </div>
   </div>
@@ -6573,6 +6637,7 @@ body::after {
   </div>
 </div>
 
+<script src="/emoji-shortcodes.js"></script>
 <script>
 (function() {
   'use strict';
@@ -6818,6 +6883,10 @@ body::after {
   const $composeGifPanel = document.getElementById('compose-gif-panel');
   const $composeEmojiBtn = document.getElementById('compose-emoji-btn');
   const $composeEmojiPanel = document.getElementById('compose-emoji-panel');
+  const $composeShortcodePopup = document.getElementById('compose-shortcode-popup');
+  const $composeShortcodeList = document.getElementById('compose-shortcode-list');
+  let composeShortcodeMatch = null;
+  let composeShortcodeSelection = 0;
   const $sendBtn = document.getElementById('send-btn');
   const $scheduleBtn = document.getElementById('schedule-btn');
   const $composeAccessories = document.getElementById('compose-accessories');
@@ -12868,7 +12937,7 @@ body::after {
     search.className = 'emoji-search';
     const input = document.createElement('input');
     input.type = 'text';
-    input.placeholder = 'Search emoji...';
+    input.placeholder = 'Search emoji or shortcode';
     search.appendChild(input);
     const grid = document.createElement('div');
     grid.className = 'emoji-grid';
@@ -14591,12 +14660,91 @@ body::after {
   }
 
   // ─── Send Message ───
+  const emojiAliases = typeof EMOJI_SHORTCODES === 'undefined' ? new Map() : EMOJI_SHORTCODES;
+  const skinToneAlias = /^skin-tone-[2-6]$/;
+  const shortcodeLinkRegex = new RegExp(
+    /(?:[a-z][a-z0-9+.-]*:\/\/|mailto:|tel:)[^\s<>"]+/.source + '|' + URL_MATCH_REGEX.source,
+    'gi',
+  );
+  let rgiEmoji;
+  try {
+    rgiEmoji = new RegExp('^\\p{RGI_Emoji}$', 'v');
+  } catch {
+    // Older browsers can still validate single-code-point modifier bases.
+    rgiEmoji = /^\p{Emoji_Modifier_Base}\p{Emoji_Modifier}$/u;
+  }
+
+  // Search once for both pickers and the composer. Prefer the exact alias
+  // and show a single result for glyphs with several matching names.
+  function findEmojiAliases(query, limit = Infinity) {
+    const name = query.replace(/^:/, '').replace(/:$/, '');
+    if (!name) return [];
+    const exact = emojiAliases.get(name);
+    const matches = exact && !skinToneAlias.test(name) ? [[name, exact]] : [];
+    if (query.startsWith(':') && query.endsWith(':')) return matches;
+
+    const seen = new Set(matches.map(([, emoji]) => emoji));
+    for (const [alias, emoji] of emojiAliases) {
+      if (matches.length >= limit) break;
+      if (!alias.startsWith(name) || skinToneAlias.test(alias) || seen.has(emoji)) continue;
+      matches.push([alias, emoji]);
+      seen.add(emoji);
+    }
+    return matches;
+  }
+
+  function* shortcodeLinks(text) {
+    for (const match of text.matchAll(shortcodeLinkRegex)) {
+      if (!shouldSkipDetectedURL(text, match.index)) yield match;
+    }
+  }
+
+  function applyEmojiSkinTone(text, tone) {
+    const match = text.match(/\p{Emoji_Modifier_Base}\uFE0F?(?:\u200D\p{Extended_Pictographic}\uFE0F?)*$/u);
+    if (!match || match.index + match[0].length !== text.length || text[match.index - 1] === '\u200D') return null;
+    const toned = match[0].replace(/(\p{Emoji_Modifier_Base})\uFE0F?/u, '$1' + tone);
+    return rgiEmoji.test(toned) ? text.slice(0, match.index) + toned : null;
+  }
+
+  function expandEmojiShortcodesInText(text) {
+    let result = '';
+    let end = 0;
+    for (const match of text.matchAll(/(\\?):([a-z0-9_+-]+):/gi)) {
+      const [token, escape, name] = match;
+      result += text.slice(end, match.index);
+      end = match.index + token.length;
+      const alias = name.toLowerCase();
+      const emoji = emojiAliases.get(alias);
+      if (escape) {
+        result += emoji ? token.slice(1) : token;
+      } else if (emoji && skinToneAlias.test(alias)) {
+        result = applyEmojiSkinTone(result, emoji) ?? (result + token);
+      } else {
+        result += emoji ?? token;
+      }
+    }
+    return result + text.slice(end);
+  }
+
+  // Keep the composer and saved drafts as typed. Expand only the outgoing
+  // body, skipping URLs so shortcode-like path and query text stays intact.
+  function expandEmojiShortcodes(text) {
+    if (!text.includes(':')) return text;
+    let result = '';
+    let end = 0;
+    for (const match of shortcodeLinks(text)) {
+      result += expandEmojiShortcodesInText(text.slice(end, match.index)) + match[0];
+      end = match.index + match[0].length;
+    }
+    return result + expandEmojiShortcodesInText(text.slice(end));
+  }
+
   async function submitEditedMessage() {
     if (!editingMsg || composeSendInFlight || !activeConversation) return;
     const targetMsg = editingMsg;
     const sendConvoId = activeConvoId;
-    const newBody = $composeInput.value.trim();
-    if (!newBody) {
+    const text = $composeInput.value.trim();
+    if (!text) {
       showThreadFeedback('Edited message cannot be empty.', 'send');
       return;
     }
@@ -14604,7 +14752,10 @@ body::after {
       showThreadFeedback('Message editing is unavailable on this route right now.', 'send');
       return;
     }
-    if (newBody === String(targetMsg.Body || '').trim()) {
+    const originalBody = String(targetMsg.Body || '').trim();
+    const newBody = expandEmojiShortcodes(text);
+    closeComposeShortcodeSuggestions();
+    if (text === originalBody || newBody === originalBody) {
       closeComposeEmojiPanel();
       clearEdit({ restoreCompose: true });
       $composeInput.focus();
@@ -14669,7 +14820,9 @@ body::after {
     const canQueueText = conversationCanQueueOutbound(sendConversation);
     const canQueueMedia = conversationCanQueueMediaOutbound(sendConversation);
     const activePlatform = sourcePlatformOf(sendConversation);
-    if ($composeInput.value.trim() && !canQueueText) {
+    const originalText = $composeInput.value;
+    const text = expandEmojiShortcodes(originalText.trim());
+    if (text && !canQueueText) {
       showThreadFeedback(routeUnavailableMessage('reply', sendConversation));
       return;
     }
@@ -14677,7 +14830,6 @@ body::after {
       showThreadFeedback('Attachments are unavailable on this route right now.');
       return;
     }
-    const text = $composeInput.value.trim();
     const hasMedia = !!pendingFile;
     const file = pendingFile ? pendingFile.file : null;
     const replyToID = replyToMsg ? String(replyToMsg.MessageID || '') : '';
@@ -14693,7 +14845,6 @@ body::after {
       return;
     }
 
-    const originalText = $composeInput.value;
     const originalPendingFile = pendingFile;
     const originalReplyToMsg = replyToMsg;
     const initialScheduleSessionID = scheduleCustomSessionID;
@@ -14707,6 +14858,7 @@ body::after {
     }
     clearReply();
     closeComposeEmojiPanel();
+    closeComposeShortcodeSuggestions();
     autoResize();
 
     try {
@@ -14975,6 +15127,7 @@ body::after {
 
   function refreshOpenComposePopoverBounds() {
     if (($composeEmojiPanel && $composeEmojiPanel.classList.contains('show'))
+        || !$composeShortcodePopup.hidden
         || ($composeGifPanel && $composeGifPanel.classList.contains('show'))) {
       syncComposePopoverBounds();
     }
@@ -15223,6 +15376,7 @@ body::after {
       }
       closeComposeEmojiPanel();
     }
+    updateComposeShortcodeSuggestions();
   });
   $composeInput.addEventListener('input', (e) => {
     if (!editingMsg) rememberActiveComposeText();
@@ -15238,6 +15392,16 @@ body::after {
     }
     if (!e.isComposing && e.inputType !== 'deleteCompositionText' && e.inputType !== 'insertCompositionText') {
       closeComposeEmojiPanel();
+      updateComposeShortcodeSuggestions();
+    }
+  });
+  $composeInput.addEventListener('compositionstart', closeComposeShortcodeSuggestions);
+  $composeInput.addEventListener('blur', e => {
+    if (!$composeShortcodePopup.contains(e.relatedTarget)) closeComposeShortcodeSuggestions();
+  });
+  document.addEventListener('selectionchange', () => {
+    if (!$composeShortcodePopup.hidden && document.activeElement === $composeInput) {
+      updateComposeShortcodeSuggestions();
     }
   });
   async function startEditingLatestFromSearchTail() {
@@ -15292,6 +15456,18 @@ body::after {
   }
 
   $composeInput.addEventListener('keydown', e => {
+    if (!$composeShortcodePopup.hidden && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey &&
+        !e.isComposing && e.keyCode !== 229) {
+      if (e.key === 'Tab' && selectComposeShortcode(composeShortcodeSelection)) {
+        e.preventDefault();
+        return;
+      }
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        moveComposeShortcodeSelection(e.key === 'ArrowUp' ? -1 : 1);
+        return;
+      }
+    }
     if (
       e.key === 'ArrowUp' &&
       !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey &&
@@ -15356,7 +15532,7 @@ body::after {
 
   async function scheduleSend(sendAt) {
     if (!activeConvoId || editingMsg || composeSendInFlight) return;
-    const text = $composeInput.value.trim();
+    const text = expandEmojiShortcodes($composeInput.value.trim());
     const hasMedia = !!pendingFile;
     if (!text && !hasMedia) { showThreadFeedback('Type a message or attach a file to schedule.'); return; }
     if (!Number.isFinite(sendAt) || sendAt < Date.now() + 10000) {
@@ -15368,6 +15544,7 @@ body::after {
       return;
     }
     closeComposeEmojiPanel();
+    closeComposeShortcodeSuggestions();
 
     composeSendInFlight = true;
     clearThreadFeedback();
@@ -15913,9 +16090,102 @@ body::after {
     if (restoreFocus && wasOpen) restoreComposeFocus($scheduleBtn);
   }
 
+  function closeComposeShortcodeSuggestions() {
+    if ($composeShortcodePopup.hidden) return;
+    $composeShortcodePopup.hidden = true;
+    $composeShortcodeList.replaceChildren();
+    $composeInput.removeAttribute('aria-activedescendant');
+    $composeInput.removeAttribute('aria-controls');
+    $composeInput.removeAttribute('aria-describedby');
+    composeShortcodeMatch = null;
+  }
+
+  function composeShortcodeAtCaret() {
+    const value = $composeInput.value;
+    const caret = $composeInput.selectionStart;
+    if (caret !== $composeInput.selectionEnd) return null;
+    const match = value.slice(0, caret).match(/:([a-z0-9_+-]+)$/i);
+    if (!match || match.index + match[0].length !== caret || /[\p{L}\p{N}_\\]/u.test(value[match.index - 1] || '')) return null;
+    for (const link of shortcodeLinks(value)) {
+      if (link.index <= match.index && match.index < link.index + link[0].length) return null;
+    }
+    const suffix = value.slice(caret).match(/^[a-z0-9_+-]*:?/i)[0];
+    return { value, caret, start: match.index, end: caret + suffix.length, query: match[1].toLowerCase() };
+  }
+
+  function updateComposeShortcodeSuggestions() {
+    const match = document.activeElement === $composeInput && !$composeInput.disabled
+      && !composeSendInFlight && composeShortcodeAtCaret();
+    if (!match) {
+      closeComposeShortcodeSuggestions();
+      return;
+    }
+    if (composeShortcodeMatch?.value === match.value && composeShortcodeMatch.caret === match.caret) return;
+    const matches = findEmojiAliases(match.query, 6);
+    if (!matches.length) {
+      closeComposeShortcodeSuggestions();
+      return;
+    }
+
+    composeShortcodeMatch = match;
+    composeShortcodeSelection = 0;
+    $composeShortcodeList.replaceChildren(...matches.map(([alias, emoji], index) => {
+      const option = document.createElement('button');
+      option.type = 'button';
+      option.tabIndex = -1;
+      option.id = 'compose-shortcode-option-' + index;
+      option.className = 'compose-shortcode-option';
+      option.setAttribute('role', 'option');
+      option.setAttribute('aria-selected', String(index === 0));
+      option.dataset.emoji = emoji;
+      const glyph = document.createElement('span');
+      glyph.className = 'compose-shortcode-glyph';
+      glyph.textContent = emoji;
+      glyph.setAttribute('aria-hidden', 'true');
+      const name = document.createElement('span');
+      name.className = 'compose-shortcode-name';
+      name.textContent = ':' + alias + ':';
+      option.append(glyph, name);
+      return option;
+    }));
+    $composeShortcodePopup.hidden = false;
+    $composeInput.setAttribute('aria-controls', $composeShortcodeList.id);
+    $composeInput.setAttribute('aria-describedby', 'compose-shortcode-hint');
+    $composeInput.setAttribute('aria-activedescendant', $composeShortcodeList.firstElementChild.id);
+    syncComposePopoverBounds();
+  }
+
+  function moveComposeShortcodeSelection(delta) {
+    const options = $composeShortcodeList.children;
+    options[composeShortcodeSelection].setAttribute('aria-selected', 'false');
+    composeShortcodeSelection = (composeShortcodeSelection + delta + options.length) % options.length;
+    const selected = options[composeShortcodeSelection];
+    selected.setAttribute('aria-selected', 'true');
+    $composeInput.setAttribute('aria-activedescendant', selected.id);
+    selected.scrollIntoView({ block: 'nearest' });
+  }
+
+  function selectComposeShortcode(index) {
+    const match = composeShortcodeMatch;
+    const emoji = $composeShortcodeList.children[index]?.dataset.emoji;
+    closeComposeShortcodeSuggestions();
+    if (!match || !emoji || $composeInput.value !== match.value ||
+        $composeInput.selectionStart !== match.caret || $composeInput.selectionEnd !== match.caret) return false;
+    insertComposeEmoji(emoji, match.start, match.end);
+    return true;
+  }
+
+  $composeShortcodeList.addEventListener('pointerdown', e => {
+    if (e.button === 0 && e.target.closest('.compose-shortcode-option')) e.preventDefault();
+  });
+  $composeShortcodeList.addEventListener('click', e => {
+    const option = e.target.closest('.compose-shortcode-option');
+    if (option) selectComposeShortcode(Array.from($composeShortcodeList.children).indexOf(option));
+  });
+
   function buildComposeEmojiPanel() {
     if (!$composeEmojiPanel || $composeEmojiPanel.dataset.hydrated === 'true') return;
-    let html = '<div class="emoji-search"><input type="text" id="compose-emoji-search" placeholder="Search emoji..." aria-label="Search emoji" autocomplete="off"></div>';
+    let html = '<div class="emoji-search"><input type="text" id="compose-emoji-search" placeholder="Search emoji or shortcode" aria-label="Search emoji or shortcode" autocomplete="off"></div>';
     html += '<div class="emoji-grid" id="compose-emoji-grid">';
     EMOJI_CATEGORIES.forEach(cat => {
       html += `<div class="emoji-cat-label">${escapeHtml(cat.name)}</div>`;
@@ -15968,11 +16238,33 @@ body::after {
   function filterEmojiGrid(grid, value) {
     if (!grid) return;
     const query = String(value || '').toLowerCase().trim();
+    grid.querySelectorAll('.emoji-alias-result').forEach(el => el.remove());
+    const aliasMatches = findEmojiAliases(query);
+    const unmatched = new Map(aliasMatches.map(([alias, emoji]) => [emoji, alias]));
+    const matchingEmoji = new Set(unmatched.keys());
     grid.querySelectorAll('button').forEach(btn => {
       const name = (btn.dataset.name || '').toLowerCase();
-      const match = !query || name.includes(query);
+      const match = !query || name.includes(query) || matchingEmoji.has(btn.dataset.emoji);
       btn.style.display = match ? '' : 'none';
+      unmatched.delete(btn.dataset.emoji);
     });
+    if (unmatched.size) {
+      const label = document.createElement('div');
+      label.className = 'emoji-cat-label emoji-alias-result';
+      label.textContent = 'Shortcode matches';
+      grid.appendChild(label);
+      for (const [emoji, alias] of unmatched) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'emoji-alias-result';
+        button.dataset.emoji = emoji;
+        button.dataset.name = ':' + alias + ':';
+        button.setAttribute('aria-label', button.dataset.name);
+        button.title = button.dataset.name;
+        button.textContent = emoji;
+        grid.appendChild(button);
+      }
+    }
     grid.querySelectorAll('.emoji-cat-label').forEach(label => {
       let next = label.nextElementSibling;
       let anyVisible = false;
@@ -16020,6 +16312,7 @@ body::after {
   }
 
   function closeComposePopovers({ schedule = true, emoji = true, gif = true, exceptEmojiPanel = null } = {}) {
+    closeComposeShortcodeSuggestions();
     if (schedule) hideScheduleCustom();
     if (emoji) closeAllEmojiPanels(exceptEmojiPanel);
     if (gif) closeComposeGifPanel();
@@ -16045,12 +16338,11 @@ body::after {
 	    }
   }
 
-  function insertComposeEmoji(emoji) {
+  function insertComposeEmoji(emoji, start = $composeInput.selectionStart, end = $composeInput.selectionEnd) {
     if (!emoji || !$composeInput || $composeInput.disabled || (composeSendInFlight && editingMsg)) return;
+    closeComposeShortcodeSuggestions();
     insertingComposeEmoji = true;
     try {
-      const start = $composeInput.selectionStart ?? $composeInput.value.length;
-      const end = $composeInput.selectionEnd ?? start;
       const value = $composeInput.value;
       $composeInput.value = value.slice(0, start) + emoji + value.slice(end);
       const nextPos = start + emoji.length;
@@ -16547,8 +16839,8 @@ body::after {
 	    const sendConvoId = activeConvoId;
 	    const sendConversation = activeConversation;
 	    const activePlatform = sourcePlatformOf(sendConversation);
-	    const text = $composeInput.value.trim();
 	    const originalText = $composeInput.value;
+	    const text = expandEmojiShortcodes(originalText.trim());
 	    const supportsMediaCaption = activePlatform === 'whatsapp' || activePlatform === 'signal';
 	    const replyToID = replyToMsg ? String(replyToMsg.MessageID || '') : '';
 	    const queuedSendCount = 1 + (text && !supportsMediaCaption ? 1 : 0);
@@ -18939,6 +19231,7 @@ body::after {
         return;
       }
       if ($contactsOverlay && $contactsOverlay.classList.contains('show')) { closeContacts(); return; }
+      if (!$composeShortcodePopup.hidden) { closeComposeShortcodeSuggestions(); return; }
       if ($composeGifPanel && $composeGifPanel.classList.contains('show')) { closeComposeGifPanel(true); return; }
       // Close any open emoji pickers or full panels
       const openPanels = document.querySelectorAll('.emoji-full-panel.show');
