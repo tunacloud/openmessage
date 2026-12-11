@@ -4113,21 +4113,23 @@ test('service worker keeps APIs network-only and serves the shell offline', asyn
       .toBe(true);
 
     const cacheKeys = await page.evaluate(async () => caches.keys());
-    expect(cacheKeys).toContain('openmessage-static-v1');
-    expect(cacheKeys).not.toContain('openmessage-static-old-test');
+    const staticCaches = cacheKeys.filter(key => key.startsWith('openmessage-static-'));
+    expect(staticCaches).toHaveLength(1);
+    expect(staticCaches).not.toContain('openmessage-static-old-test');
 
-    const apiCached = await page.evaluate(async () => {
+    const apiCached = await page.evaluate(async (cacheName) => {
       const response = await fetch('/api/status');
       if (!response.ok) return 'api-failed';
-      const cache = await caches.open('openmessage-static-v1');
+      const cache = await caches.open(cacheName);
       return !!(await cache.match('/api/status'));
-    });
+    }, staticCaches[0]);
     expect(apiCached).toBe(false);
 
     await context.setOffline(true);
     try {
       await page.goto('/offline-shell-check', { waitUntil: 'domcontentloaded' });
       await expect(page.locator('#app')).toBeVisible();
+      expect(await page.evaluate(() => EMOJI_SHORTCODES.get('+1'))).toBe('👍');
     } finally {
       await context.setOffline(false);
     }
