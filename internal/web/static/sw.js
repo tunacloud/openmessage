@@ -1,6 +1,7 @@
-const CACHE_NAME = 'openmessage-static-v1';
+const CACHE_NAME = 'openmessage-static-v2';
 const STATIC_ASSETS = [
   '/',
+  '/emoji-shortcodes.js',
   '/manifest.webmanifest',
   '/favicon.svg',
   '/platform-signal.svg',

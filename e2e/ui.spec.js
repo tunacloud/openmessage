@@ -1395,6 +1395,105 @@ test('inserts emoji into the compose message', async ({ page }) => {
   await expect(page.locator('#send-btn')).toBeEnabled();
 });
 
+test('expands emoji shortcodes when sending or scheduling a message', async ({ page }) => {
+  await openConversation(page, 'Sarah Chen');
+  const input = page.locator('#compose-input');
+  const url = 'https://example.com/?q=:heart:';
+  const email = 'mailto:user@example.com?subject=:heart:';
+  const draft = `Nice :+1::skin-tone-4: :HEART: :flag-ca: :unknown_code: :tada ${url} ${email}
+\\:heart: :woman_technologist::skin-tone-4: ✋:skin-tone-2: :fire::skin-tone-4:
+👍
+:skin-tone-4:`;
+  const expected = `Nice 👍🏽 ❤️ 🇨🇦 :unknown_code: :tada ${url} ${email}
+:heart: 👩🏽‍💻 ✋🏻 🔥:skin-tone-4:
+👍
+:skin-tone-4:`;
+
+  await input.fill(draft);
+  await expect(input).toHaveValue(draft);
+  const send = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/api/v1/outbox/messages'));
+  await input.press('Enter');
+  expect((await send).postDataJSON()).toMatchObject({ body: expected });
+
+  await input.fill('Tomorrow :tada:');
+  const schedule = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/api/v1/outbox/messages'));
+  await page.locator('#schedule-btn').click();
+  await page.locator('#context-menu .context-menu-item').getByText('Tomorrow 9:00 AM', { exact: true }).click();
+  expect((await schedule).postDataJSON()).toMatchObject({
+    body: 'Tomorrow 🎉',
+    not_before_ms: expect.any(Number),
+  });
+  await expect(input).toHaveValue('');
+});
+
+test('completes emoji aliases with Tab or click while Enter sends', async ({ page }) => {
+  await openConversation(page, 'Sarah Chen');
+  const input = page.locator('#compose-input');
+  const options = page.getByRole('listbox', { name: 'Emoji suggestions' });
+
+  await input.fill('Before :thumbsupX: after');
+  await input.evaluate(el => el.setSelectionRange(17, 17));
+  await input.press('Backspace');
+  await expect(options.getByRole('option', { name: ':thumbsup:' })).toBeVisible();
+  await input.press('Tab');
+  await expect(input).toHaveValue('Before 👍 after');
+  await expect(input).toBeFocused();
+  await expect(options).toBeHidden();
+
+  await input.fill(':thu');
+  await expect(options.getByRole('option', { selected: true })).toHaveText(/thumbs_down/);
+  await input.press('ArrowDown');
+  await expect(options.getByRole('option', { selected: true })).toHaveText(/thumbs_up/);
+  await input.press('Escape');
+  await expect(options).toBeHidden();
+  await expect(input).toHaveValue(':thu');
+  await expect(page.locator('#chat-header-name')).toHaveText('Sarah Chen');
+
+  await input.fill('\\:thumb');
+  await expect(options).toBeHidden();
+  await input.fill('mailto:user@example.com?subject=:thu');
+  await expect(options).toBeHidden();
+
+  await input.fill(':hear');
+  await options.getByRole('option', { name: ':heart:', exact: true }).click();
+  await expect(input).toHaveValue('❤️');
+  await expect(input).toBeFocused();
+
+  await input.fill('Good :+1: :thu');
+  await expect(options).toBeVisible();
+  const send = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/api/v1/outbox/messages'));
+  await input.press('Enter');
+  expect((await send).postDataJSON()).toMatchObject({ body: 'Good 👍 :thu' });
+  await expect(options).toBeHidden();
+});
+
+test('finds emoji picker items by their shortcode aliases', async ({ page }) => {
+  await openConversation(page, 'Sarah Chen');
+  await page.locator('#compose-emoji-btn').click();
+  const search = page.locator('#compose-emoji-search');
+  const grid = page.locator('#compose-emoji-grid');
+
+  await search.fill(':+1:');
+  await expect(grid.locator('button:visible')).toHaveText(['👍']);
+  await search.fill(':woman_technologist:');
+  await expect(grid.locator('button:visible')).toHaveText(['👩‍💻']);
+  await grid.locator('button:visible').click();
+  await expect(page.locator('#compose-input')).toHaveValue('👩‍💻');
+});
+
+test.describe('touch emoji autocomplete', () => {
+  test.use({ hasTouch: true });
+
+  test('inserts a tapped emoji suggestion and keeps the composer focused', async ({ page }) => {
+    await openConversation(page, 'Sarah Chen');
+    const input = page.locator('#compose-input');
+    await input.fill('Hello :wave');
+    await page.getByRole('option', { name: ':wave:', exact: true }).tap();
+    await expect(input).toHaveValue('Hello 👋');
+    await expect(input).toBeFocused();
+  });
+});
+
 test('compose emoji drawer supports search/multi-pick and closes on typing or send', async ({ page }) => {
   await openConversation(page, 'Sarah Chen');
 
@@ -3033,7 +3132,8 @@ test('ignores duplicate composer submissions while media send is in flight', asy
 });
 
 test('sends a captioned Signal image as one message, not two', async ({ page }) => {
-  const caption = `Signal captioned ${Date.now()}`;
+  const captionDraft = `Signal captioned ${Date.now()} :fire:`;
+  const caption = captionDraft.replace(':fire:', '🔥');
   const sendMediaRequests = [];
   const sendTextRequests = [];
   page.on('request', (req) => {
@@ -3055,7 +3155,7 @@ test('sends a captioned Signal image as one message, not two', async ({ page }) 
       'base64',
     ),
   });
-  await page.locator('#compose-input').fill(caption);
+  await page.locator('#compose-input').fill(captionDraft);
   await page.locator('#send-btn').click();
 
   await expect(page.locator('#attach-preview')).not.toHaveClass(/active/);
@@ -8175,7 +8275,8 @@ test('retries transient conversation/draft refresh failures and ignores stale co
 test('edits previous outgoing message with ArrowUp on supported platforms and cancels with Escape', async ({ page, request }) => {
   // 1. WhatsApp: seed a recent outgoing message, trigger ArrowUp in empty box, cancel with Escape, then edit and submit.
   const originalBody = `WhatsApp draft typo ${Date.now()}`;
-  const editedBody = `WhatsApp fixed message ${Date.now()}`;
+  const editDraft = `WhatsApp fixed message ${Date.now()} :thumbsup:`;
+  const editedBody = editDraft.replace(':thumbsup:', '👍');
   await request.post('/_e2e/messages', {
     data: {
       conversation_id: 'wa3',
@@ -8225,7 +8326,7 @@ test('edits previous outgoing message with ArrowUp on supported platforms and ca
   // Trigger ArrowUp again, edit text, and press Enter to submit.
   await compose.press('ArrowUp');
   await expect(page.locator('#edit-indicator')).toHaveClass(/show/);
-  await compose.fill(editedBody);
+  await compose.fill(editDraft);
   await compose.press('Enter');
 
   await expect(page.locator('#edit-indicator')).not.toHaveClass(/show/);

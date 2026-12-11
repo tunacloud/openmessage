@@ -60,8 +60,9 @@ func uiPage(t *testing.T) string {
 // matched by hash. 'unsafe-inline' would let injected markup run code again.
 func TestUIScriptDirectiveAllowsOnlyTheHashedPageScript(t *testing.T) {
 	page := uiPage(t)
-	if strings.Count(strings.ToLower(page), "<script") != 1 {
-		t.Fatalf("index.html has %d script elements; the CSP hashes every inline one, but review any new script", strings.Count(strings.ToLower(page), "<script"))
+	const shortcodeScript = `<script src="/emoji-shortcodes.js"></script>`
+	if strings.Count(strings.ToLower(page), "<script") != 2 || !strings.Contains(page, shortcodeScript) {
+		t.Fatal("index.html must contain the shortcode data script and one inline app script")
 	}
 	start := strings.Index(page, "<script>") + len("<script>")
 	end := strings.LastIndex(page, "</script>")
