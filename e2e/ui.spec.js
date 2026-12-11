@@ -1605,8 +1605,19 @@ test('compose emoji drawer supports search/multi-pick and closes on typing or se
   await expect(btn).toHaveAttribute('aria-expanded', 'false');
   await expect(btn).not.toBeFocused();
 
+  const thread = page.locator('#messages-area');
+  const sentEmoji = thread.locator('.msg.sent')
+    .filter({ has: page.locator('.msg-body', { hasText: /^🎉$/ }) }).last();
+  await expect(sentEmoji).toHaveAttribute('data-msg-id', /^(?!tmp_).+/);
+
   // Clicking message action triggers (.action-react, .action-reply, .action-forward) closes compose emoji drawer and syncs aria-expanded.
-  const firstMsg = page.locator('#messages-area .msg').first();
+  const firstMsg = thread.locator('.msg').first();
+  // Scroll as a user would so thread updates stop following the latest message.
+  await expect(async () => {
+    await thread.hover({ position: { x: 16, y: 16 } });
+    await page.mouse.wheel(0, -2000);
+    await expect(firstMsg).toBeInViewport({ ratio: 0.9, timeout: 500 });
+  }).toPass({ timeout: 5000 });
   await btn.click();
   await expect(panel).toHaveClass(/show/);
   await firstMsg.hover();
