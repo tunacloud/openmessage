@@ -9179,7 +9179,7 @@ test('aborted superseded latest refresh does not poison lastSeenInServerFetchSeq
     releaseOlder404 = resolve;
   });
 
-  let draftsFetchCount = 0;
+  let heldAbortedDrafts = false;
   let markAbortedDraftsStarted;
   const abortedDraftsStarted = new Promise(resolve => {
     markAbortedDraftsStarted = resolve;
@@ -9199,8 +9199,9 @@ test('aborted superseded latest refresh does not poison lastSeenInServerFetchSeq
       url => url.pathname === '/api/drafts' && url.searchParams.get('conversation_id') === pagedConversationID,
       async route => {
         try {
-          draftsFetchCount += 1;
-          if (phase === 'refresh1_seen_then_aborted' && draftsFetchCount === 2) {
+          if (phase === 'refresh1_seen_then_aborted' && !heldAbortedDrafts) {
+            // Startup can fetch drafts more than once. Stall the first request in this phase.
+            heldAbortedDrafts = true;
             markAbortedDraftsStarted();
             await abortedDraftsReleased;
           }
