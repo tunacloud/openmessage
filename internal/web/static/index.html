@@ -12753,7 +12753,15 @@ body::after {
   }
 
   function threadMessageVisibility(messages) {
-    return messages.map(message => !isRecentGoogleDownloadPlaceholder(message));
+    let lastProtocolNotice = '';
+    return messages.map(message => {
+      if (isRecentGoogleDownloadPlaceholder(message)) return false;
+      const key = directGoogleProtocolNoticeKey(message);
+      if (!key) return true;
+      const visible = key !== lastProtocolNotice;
+      lastProtocolNotice = key;
+      return visible;
+    });
   }
 
   function threadVisibleMessageIndices() {
@@ -13808,22 +13816,11 @@ body::after {
   function buildThreadRenderItems(renderWindow, allMsgs, drafts, showMixedSourceChips, canSendActiveRoute, messagesByID, draftTextareasToAutosize) {
     const items = [];
     let lastDate = 0;
-    // A repeated phone notice may start another virtualized render window.
-    // Seed from loaded history so scrolling doesn't bring the duplicate back.
-    let lastProtocolNotice = '';
-    if (!activeConvoIsGroup) {
-      for (let i = renderWindow.start - 1; i >= 0 && !lastProtocolNotice; i--) {
-        lastProtocolNotice = directGoogleProtocolNoticeKey(allMsgs[i]);
-      }
-    }
+    const visibility = threadMessageVisibility(allMsgs);
     renderWindow.messages.forEach((message, index) => {
       if (isRecentGoogleDownloadPlaceholder(message)) return;
       const absoluteMessageIndex = renderWindow.start + index;
-      const protocolNotice = directGoogleProtocolNoticeKey(message);
-      if (protocolNotice) {
-        if (protocolNotice === lastProtocolNotice) return;
-        lastProtocolNotice = protocolNotice;
-      }
+      if (!visibility[absoluteMessageIndex]) return;
       if (!isSameDay(message.TimestampMS, lastDate)) {
         items.push(threadDateDividerRenderItem(message.TimestampMS));
         lastDate = message.TimestampMS;
