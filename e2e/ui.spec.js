@@ -623,6 +623,39 @@ test('loads older text behind full pages of hidden Google placeholders and keeps
   await expect(pane.getByText('Older text 159', { exact: true })).toBeVisible();
 });
 
+test('loads older text behind mixed hidden Google placeholders and collapsed notices and keeps it scrollable', async ({ page, request }) => {
+  const conversations = await (await request.get('/api/conversations?limit=200')).json();
+  const threadID = conversations.find(conversation => conversation.Name === 'Sarah Chen').ConversationID;
+  const now = Date.now();
+  const messages = Array.from({ length: 360 }, (_, index) => ({
+    MessageID: `placeholder-page-${index}`, ConversationID: threadID,
+    Body: index < 160 ? `Older text ${index}` : (index % 2 ? 'Texting with this contact (SMS/MMS)' : ''), SourcePlatform: 'sms', IsFromMe: false,
+    Status: index < 160 ? 'INCOMING_COMPLETE' : (index % 2 ? 'TOMBSTONE_PROTOCOL_SWITCH_TO_TEXT' : 'INCOMING_AUTO_DOWNLOADING'),
+    TimestampMS: now - 360_000 + index * 1000,
+  }));
+  let olderRequests = 0;
+  await page.route(new RegExp(`/api/conversations/${escapeRegExp(threadID)}/messages\\?`), route => {
+    const url = new URL(route.request().url());
+    const before = Number(url.searchParams.get('before') || Infinity);
+    if (Number.isFinite(before)) olderRequests++;
+    const rows = messages.filter(message => message.TimestampMS < before).slice(-100).reverse();
+    return route.fulfill({ json: rows });
+  });
+  await openConversation(page, 'Sarah Chen');
+  const pane = page.locator('#messages-area');
+  await expect(pane.locator('.msg')).not.toHaveCount(0);
+  await expect.poll(() => olderRequests).toBeGreaterThanOrEqual(2);
+  await expect.poll(() => pane.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
+  await pane.hover();
+  await page.mouse.wheel(0, -10_000);
+  await expect.poll(() => olderRequests).toBe(3);
+  await expect.poll(() => page.evaluate(() => window.__openMessageTestHooks.threadRenderStats().loadedMessages)).toBe(360);
+  await page.mouse.wheel(0, -10_000);
+  await expect(pane.getByText('Older text 0', { exact: true })).toBeVisible();
+  await page.mouse.wheel(0, 10_000);
+  await expect(pane.getByText('Older text 159', { exact: true })).toBeVisible();
+});
+
 test('opens the platforms screen from the empty-state onboarding CTA', async ({ page }) => {
   await page.route('**/api/status', async route => {
     await route.fulfill({
