@@ -72,7 +72,7 @@ MCP transports require an explicit opt-in:
 
 #### Google cookie repair for Linux services
 
-For a headless server or container, use a dedicated Chrome or Chromium profile
+For a Linux systemd service, use a dedicated Chrome or Chromium profile
 on the OpenMessage host. Sign into the same Google account in that profile.
 The browser can stay signed into Google without an active Messages for Web
 tab. Google allows [one active Messages client](https://support.google.com/messages/answer/7611075)
@@ -96,9 +96,22 @@ directories. Keep the profile private and leave
 systemd configuration and restart OpenMessage after changing the drop-in.
 
 After a Google auth failure, look for `Refreshed Google session cookies from Chrome`
-in the service log and check that `google.connected` in `/api/status` returns
-to `true`. Repair preserves the existing phone pairing through ordinary cookie
-expiry. If the browser is signed out, sign in again in the same profile.
+in the service log. With the web UI enabled, check that `google.connected` in
+the authenticated `/api/status` response returns to `true`. MCP-only services
+can use the `get_status` tool instead.
+
+Repair preserves the existing phone pairing through ordinary cookie expiry.
+If the browser is signed out, sign in again in the same profile. Then check
+`google.supervisor.state`: repeated rejected cookies can leave it `blocked`,
+even after the browser signs back in. Press **Reconnect** in the web UI, or
+send an authenticated `POST /api/google/reconnect` with the control token
+when the web UI is enabled. An MCP-only service can be restarted instead.
+Re-pair only if repair and reconnect do not recover the session.
+
+These instructions cover a profile on the systemd host. A container also
+needs the profile directory mounted read-only and `OPENMESSAGE_CHROME_PROFILE`
+set to its path inside the container. The stock image has no keyring tools,
+so it can read only profiles using Chromium's basic password store.
 
 #### The control token
 
@@ -266,7 +279,7 @@ The macOS app target lives under `OpenMessage/`.
 | `OPENMESSAGE_COOKIE_REFRESH_SCRIPT` | unset | Optional override command run before reconnect when Google session cookies expire. When unset, macOS and Linux builds refresh directly from a local Chromium browser profile if available; otherwise OpenMessage backs off and prompts for manual re-pair instead of hammering Google's auth endpoint. |
 | `OPENMESSAGE_CHROME_BROWSER` | `chrome` | Supported Chromium browser (`chrome`, `chromium`, `brave`, `arc` on macOS, `edge`, `vivaldi`) for standalone CLI `pair --google-chrome` and `serve` native Google cookie refresh; maps to the browser's fixed Keychain/keyring Safe Storage entry and default profile directory. (The packaged macOS app launches `serve` with a fixed environment and does not forward this variable.) |
 | `OPENMESSAGE_CHROME_PROFILE` | selected browser's `Default` profile | Optional path to a specific Chromium profile directory containing `Network/Cookies` (or `Cookies`) for standalone CLI pairing/refresh. Must belong to the browser named by `OPENMESSAGE_CHROME_BROWSER` (set both together for non-Chrome browsers, e.g. `OPENMESSAGE_CHROME_BROWSER=brave OPENMESSAGE_CHROME_PROFILE=...`). |
-| `OPENMESSAGE_GOOGLE_PROACTIVE_COOKIE_REFRESH` | unset | Set to `1` to watch an explicitly configured `OPENMESSAGE_CHROME_PROFILE` while Google Messages is connected. Use a dedicated profile signed into the same Google account. Browser changes update new requests without restarting the connection. Requires native refresh and leaves recovery after a `401` enabled. |
+| `OPENMESSAGE_GOOGLE_PROACTIVE_COOKIE_REFRESH` | unset | Set to `1` to watch an explicitly configured `OPENMESSAGE_CHROME_PROFILE` during connected Google-account sessions. Use a dedicated profile signed into the same Google account. The first successful read establishes a baseline; subsequent browser cookie changes update new requests without restarting the connection. Checks local database/write-sidecar changes every three seconds, backs off read failures, and makes no additional Google requests. Requires native refresh (no custom refresh script), stops with the connection, and leaves recovery after a `401` enabled. |
 | `OPENMESSAGES_MACOS_NOTIFICATIONS` | interactive macOS `serve` sessions only | Enable/disable native macOS notifications for fresh inbound live messages (`1`/`0`). Click-through opens the matching thread when `terminal-notifier` is available. The macOS app sets this to `0` and posts its own notifications (with tap-to-open and active-thread suppression) instead. |
 | `OPENMESSAGES_SIGNAL_TMP_SWEEP` | enabled | Set to `0` to disable the cleanup of stale signal-cli temp directories (the app-owned run dirs plus `libsignal*` dirs older than 24h that pre-v0.2.10 builds leaked into the system temp dir — see #27). |
 | `OPENMESSAGES_SIGNAL_CLI` | auto-detected `signal-cli` | Optional path to a specific `signal-cli` binary. |
