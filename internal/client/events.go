@@ -139,7 +139,7 @@ func (h *EventHandler) handleClientReady(evt *events.ClientReady) {
 	}
 
 	for _, conv := range evt.Conversations {
-		h.storeConversation(conv, db.SeedGoogleProtocol)
+		h.storeConversation(conv)
 	}
 	if len(evt.Conversations) > 0 && h.OnConversationsChange != nil {
 		h.OnConversationsChange()
@@ -252,7 +252,7 @@ func StoreAndReconcileGoogleMessage(store *db.Store, logger zerolog.Logger, wire
 }
 
 func (h *EventHandler) handleConversation(conv *gmproto.Conversation) {
-	if !h.storeConversation(conv, db.LiveGoogleProtocol) {
+	if !h.storeConversation(conv) {
 		return
 	}
 	if h.OnConversationsChange != nil {
@@ -260,19 +260,7 @@ func (h *EventHandler) handleConversation(conv *gmproto.Conversation) {
 	}
 }
 
-// ConversationDisplayProtocol reports only an explicit Google conversation type.
-func ConversationDisplayProtocol(conv *gmproto.Conversation) string {
-	switch conv.GetType() {
-	case gmproto.ConversationType_RCS:
-		return "RCS"
-	case gmproto.ConversationType_SMS:
-		return "Text"
-	default:
-		return ""
-	}
-}
-
-func (h *EventHandler) storeConversation(conv *gmproto.Conversation, boundary int64) bool {
+func (h *EventHandler) storeConversation(conv *gmproto.Conversation) bool {
 	participantsJSON := "[]"
 	var avatarCandidates []db.ContactAvatarCandidate
 	if ps := conv.GetParticipants(); len(ps) > 0 {
@@ -328,7 +316,7 @@ func (h *EventHandler) storeConversation(conv *gmproto.Conversation, boundary in
 		UnreadCount:    unread,
 	}
 
-	if err := h.Store.ApplyGoogleConversationSnapshot(dbConv, ConversationDisplayProtocol(conv), boundary); err != nil {
+	if err := h.Store.ApplyConversationSnapshot(dbConv); err != nil {
 		h.Logger.Error().Err(err).Str("conv_id", dbConv.ConversationID).Msg("Failed to store conversation")
 		return false
 	}
