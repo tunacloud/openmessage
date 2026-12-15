@@ -2,6 +2,8 @@
 
 The [Upstream Security workflow](https://github.com/tunacloud/openmessage/actions/workflows/upstream-security.yml) checks for new commits on upstream `main` on Mondays at 10:43 UTC. Its run summary links to the incoming changes. The workflow also scans the fork for Go and npm advisories on pull requests and on its weekly run. Enable the workflow in Actions if scheduled runs are disabled for the fork.
 
+For feature branches and upstream pull requests, follow the [contribution guide](../CONTRIBUTING.md).
+
 ## Review and adopt an update
 
 1. From a clean checkout, fetch the fork and upstream refs. Add the `upstream` remote once if the checkout lacks it.

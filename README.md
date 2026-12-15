@@ -350,10 +350,12 @@ If you launch OpenMessage from the macOS app, launchd, systemd, or another super
 
 ## Development
 
+Set up a clean worktree and choose the right base for fork and upstream changes. [Contribution guide](CONTRIBUTING.md)
+
 ```bash
 go test ./...        # Run all tests
 go build .           # Build binary
-npm install          # Install Playwright test runner
+npm ci               # Install the locked Playwright dependencies
 npx playwright install chromium
 npm run test:e2e     # Run browser-level web UI tests
 ./openmessage pair --google # Pair via Google Account and emoji
