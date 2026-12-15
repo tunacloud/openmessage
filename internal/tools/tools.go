@@ -21,9 +21,10 @@ import (
 // Options selects the canonical read source and optional durable-send seam.
 // Zero-value options preserve the legacy-primary behavior.
 type Options struct {
-	Reads     readsource.ReadSource
-	V2Primary bool
-	V2        *V2Dependencies
+	Reads          readsource.ReadSource
+	V2Primary      bool
+	V2             *V2Dependencies
+	TelegramStatus func() (connected, paired bool)
 
 	// Daemon switches the send-path tools into transportless client mode:
 	// this process holds no live platform connections, and every send,
@@ -70,7 +71,7 @@ func RegisterWithOptions(s *server.MCPServer, a *app.App, options Options) {
 		s.AddTool(sendMediaToConversationTool(true), daemonSendMediaToConversationHandler(options))
 	case configuredV2 == nil:
 		s.AddTool(sendMessageTool(), sendMessageHandler(a))
-		s.AddTool(sendToConversationTool(), sendToConversationHandler(a))
+		s.AddTool(sendToConversationToolForMode(false, a.TelegramSend != nil), sendToConversationHandler(a))
 		s.AddTool(sendMediaToConversationTool(), sendMediaToConversationHandler(a))
 	default:
 		s.AddTool(sendMessageTool(true), sendMessageHandler(a, configuredV2))
@@ -145,6 +146,9 @@ func resolvedOptions(a *app.App, configured []Options) Options {
 		if options.Reads == nil {
 			options.Reads = a.Store
 		}
+	}
+	if legacy, ok := options.Reads.(*db.Store); ok && !options.V2Primary {
+		options.Reads = readsource.LegacyForMCP{Store: legacy}
 	}
 	return options
 }

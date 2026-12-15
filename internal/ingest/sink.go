@@ -137,7 +137,9 @@ func (s *Sink) append(ctx context.Context, record bridge.RawIngressRecord, histo
 	s.worker.enqueue(workItem{
 		inboxID: effectiveID,
 		record:  record,
-		replay:  replay,
+		// The Telegram update engine replays its last checkpoint after a crash.
+		// Drain any unapplied frame, without replaying a processed stale edit.
+		replay: replay && record.Codec != TelegramCodec,
 	})
 	return nil
 }

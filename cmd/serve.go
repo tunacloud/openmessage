@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -243,11 +244,13 @@ func RunServe(logger zerolog.Logger, args ...string) error {
 	baseURL := "http://" + net.JoinHostPort(publicHost(host), port)
 
 	events := web.NewEventBroker()
+	var telegram *telegramControl
+	var telegramOnline atomic.Bool
 	isConnected := func() bool {
 		if isDemo {
 			return true
 		}
-		return a.AnyConnected()
+		return a.AnyConnected() || telegramOnline.Load()
 	}
 	publishOverallStatus := func() {
 		events.PublishStatus(isConnected())
@@ -544,6 +547,26 @@ func RunServe(logger zerolog.Logger, args ...string) error {
 			Bool("ingest", v2Ingest).
 			Msg("V2 stack enabled")
 	}
+	if !isDemo && transports {
+		var telegramStack *v2Stack
+		if v2Primary {
+			telegramStack = stack
+		}
+		telegram, err = initTelegram(telegramStack, a.Store, a.DataDir, events, func(connected bool) {
+			telegramOnline.Store(connected)
+			publishOverallStatus()
+		})
+		if err != nil {
+			return fmt.Errorf("initialize Telegram: %w", err)
+		}
+		if telegram != nil {
+			defer telegram.stop()
+			if telegram.legacy != nil {
+				a.TelegramSend = telegram.legacySend
+				a.TelegramConnected = telegramOnline.Load
+			}
+		}
+	}
 
 	// Sync WhatsApp, Signal Desktop, and iMessage periodically (every 30s,
 	// incremental), plus Signal Desktop's belt-and-suspenders 30m full rescan.
@@ -683,11 +706,13 @@ func RunServe(logger zerolog.Logger, args ...string) error {
 	}
 
 	var reads readsource.ReadSource = a.Store
+	var mcpReads readsource.ReadSource = a.Store
 	if v2Primary {
 		if stack == nil {
 			return errors.New("v2-primary selected but the v2 stack is unavailable")
 		}
 		reads = v2read.New(stack.Store)
+		mcpReads = v2read.NewForMCP(stack.Store)
 	}
 
 	// Create MCP server
@@ -705,9 +730,10 @@ func RunServe(logger zerolog.Logger, args ...string) error {
 		mcpV2 = dependencies[0]
 	}
 	tools.RegisterWithOptions(mcpSrv, a, tools.Options{
-		Reads:     reads,
-		V2Primary: v2Primary,
-		V2:        mcpV2,
+		Reads:          mcpReads,
+		V2Primary:      v2Primary,
+		V2:             mcpV2,
+		TelegramStatus: telegram.mcpStatus(),
 	})
 
 	var mcpHTTPHandler http.Handler
@@ -802,6 +828,7 @@ func RunServe(logger zerolog.Logger, args ...string) error {
 				ConnectSignal:         connectSignal,
 				ReplaySignalRecovery:  a.ReplaySignalRecoveryQueue,
 				UnpairSignal:          unpairSignal,
+				Telegram:              telegram.webOptions(),
 				LeaveWhatsAppGroup:    a.LeaveWhatsAppGroup,
 				WhatsAppQRCode: func() (any, error) {
 					return a.WhatsAppQRCode()
@@ -1001,7 +1028,7 @@ func runServeMCPClient(logger zerolog.Logger, opts serveOptions) error {
 
 	var reads readsource.ReadSource = a.Store
 	if v2Store != nil {
-		reads = v2read.New(v2Store)
+		reads = v2read.NewForMCP(v2Store)
 	}
 
 	mcpSrv := mcpserver.NewMCPServer(

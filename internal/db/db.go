@@ -625,6 +625,18 @@ func (s *Store) migrate() error {
 		updated_at INTEGER NOT NULL DEFAULT 0
 	);
 
+	CREATE TABLE IF NOT EXISTS telegram_read_positions (
+		conversation_id TEXT PRIMARY KEY,
+		max_message_id INTEGER NOT NULL
+	);
+
+	CREATE TABLE IF NOT EXISTS telegram_message_mutations (
+		message_id TEXT PRIMARY KEY,
+		kind TEXT NOT NULL,
+		body TEXT NOT NULL,
+		occurred_at_ms INTEGER NOT NULL
+	);
+
 	CREATE TABLE IF NOT EXISTS outgoing_tmp_aliases (
 		wire_tmp_id TEXT PRIMARY KEY,
 		local_message_id TEXT NOT NULL,
@@ -691,8 +703,18 @@ func (s *Store) migrate() error {
 		identifiers TEXT NOT NULL DEFAULT '[]'
 	)`)
 
-	// Index for dedup on import
-	s.db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_source ON messages(source_platform, source_id) WHERE source_id != ''`)
+	// Telegram supergroups reuse numeric source IDs across conversations.
+	// Preserve platform-wide deduplication for account-wide source IDs.
+	if _, err := s.db.Exec(`
+		CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_source_scoped
+			ON messages(source_platform, source_id, CASE
+				WHEN source_platform = 'telegram' AND conversation_id GLOB 'telegram:channel:*' THEN conversation_id
+				ELSE '' END)
+			WHERE source_id != '';
+		DROP INDEX IF EXISTS idx_messages_source;
+	`); err != nil {
+		return fmt.Errorf("update message source index: %w", err)
+	}
 	// Orders Signal rows by the identity dedupeSignalMessages groups them by,
 	// so its check on every open scans this index instead of sorting every
 	// Signal message.

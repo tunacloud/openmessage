@@ -37,6 +37,13 @@ func IdentityKey(accountID, platform, raw string) (Identity, error) {
 	kind := "username"
 	canonical := value
 	switch {
+	case platform == "telegram" && strings.HasPrefix(value, "user:"):
+		id, err := strconv.ParseInt(strings.TrimPrefix(value, "user:"), 10, 64)
+		if err != nil || id <= 0 {
+			return Identity{}, fmt.Errorf("invalid Telegram user identity %q", value)
+		}
+		kind = "telegram_user"
+		canonical = "user:" + strconv.FormatInt(id, 10)
 	case strings.HasPrefix(value, "+"):
 		var digits strings.Builder
 		for _, character := range value[1:] {
@@ -64,10 +71,13 @@ func IdentityKey(accountID, platform, raw string) (Identity, error) {
 	return Identity{AccountID: accountID, Kind: kind, Canonical: canonical}, nil
 }
 
-// NormalizeRemoteConversationID preserves the legacy remote conversation form
-// while removing whitespace around Signal address payloads.
+// NormalizeRemoteConversationID translates a legacy lookup key to the form
+// used by the live transport.
 func NormalizeRemoteConversationID(platform, legacyID string) string {
 	value := strings.TrimSpace(legacyID)
+	if platform == "telegram" {
+		return strings.TrimPrefix(value, "telegram:")
+	}
 	if platform != "signal" {
 		return value
 	}

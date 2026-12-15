@@ -354,7 +354,7 @@ func TestConversationPlacementMatchesMigration(t *testing.T) {
 	}
 	migrationAccounts := map[string]bool{
 		googleAccountID: true, whatsappAccountID: true, signalAccountID: true,
-		"gchat-archive": true, "imessage-archive": true,
+		"gchat-archive": true, "imessage-archive": true, bridge.TelegramAccountID: true,
 	}
 	for _, conversation := range migratedFixtureConversations {
 		accountID, remoteID, _ := migration.ConversationPlacement(conversation.platform, conversation.legacyID)
@@ -370,8 +370,11 @@ func TestConversationPlacementMatchesMigration(t *testing.T) {
 			t.Fatalf("ConversationPlacements(%q) = %+v, missing the migrated placement (%q, %q)", conversation.legacyID, placements, accountID, remoteID)
 		}
 	}
-	if _, _, ok := migration.ConversationPlacement("telegram", "telegram:1"); ok {
-		t.Fatal("ConversationPlacement(telegram) ok = true, want false for a platform the migration rejects")
+	if account, remote, ok := migration.ConversationPlacement("telegram", "telegram:user:1"); !ok || account != "telegram-primary" || remote != "user:1" {
+		t.Fatalf("Telegram placement = %q, %q, %v", account, remote, ok)
+	}
+	if _, _, ok := migration.ConversationPlacement("unknown-platform", "1"); ok {
+		t.Fatal("ConversationPlacement accepted an unsupported platform")
 	}
 }
 

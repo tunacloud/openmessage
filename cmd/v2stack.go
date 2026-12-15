@@ -154,6 +154,8 @@ func liveAccountSpec(platform bridge.Platform) (v2LiveAccountSpec, error) {
 		return v2LiveAccountSpec{bridgeKey: "whatsmeow", displayName: "WhatsApp"}, nil
 	case bridge.PlatformSignal:
 		return v2LiveAccountSpec{bridgeKey: "signal_cli", displayName: "Signal"}, nil
+	case bridge.PlatformTelegram:
+		return v2LiveAccountSpec{bridgeKey: "telegram", displayName: "Telegram"}, nil
 	default:
 		return v2LiveAccountSpec{}, fmt.Errorf("unsupported live account platform %q", platform)
 	}
@@ -287,6 +289,8 @@ func newV2Stack(deps v2StackDeps) (_ *v2Stack, resultErr error) {
 		Counters:     counters,
 		Logger:       deps.Logger,
 		Decoders: []ingest.DecoderRegistration{
+			{Codec: ingest.TelegramCodec, Platform: bridge.PlatformTelegram, Decoder: ingest.TelegramDecoder{}},
+			{Codec: ingest.TelegramHistoryCodec, Platform: bridge.PlatformTelegram, Decoder: ingest.TelegramDecoder{}, History: true},
 			{
 				Codec:    ingest.GoogleCodec,
 				Platform: bridge.PlatformGoogle,

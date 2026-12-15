@@ -35,15 +35,7 @@ func searchMessagesHandler(a *app.App, configured ...Options) server.ToolHandler
 		phone := strArg(args, "phone_number")
 		limit := intArg(args, "limit", 20)
 
-		var (
-			msgs []*db.Message
-			err  error
-		)
-		if options.V2Primary {
-			msgs, err = options.Reads.SearchMessagesFiltered(query, db.SearchFilter{Phone: phone, Limit: limit})
-		} else {
-			msgs, err = a.Store.SearchMessages(query, phone, limit)
-		}
+		msgs, err := options.Reads.SearchMessagesFiltered(query, db.SearchFilter{Phone: phone, Limit: limit})
 		if err != nil {
 			return errorResult(fmt.Sprintf("search failed: %v", err)), nil
 		}

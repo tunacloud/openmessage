@@ -13,7 +13,10 @@ const (
 	PlatformGoogle   Platform = "google"
 	PlatformWhatsApp Platform = "whatsapp"
 	PlatformSignal   Platform = "signal"
+	PlatformTelegram Platform = "telegram"
 )
+
+const TelegramAccountID = "telegram-primary"
 
 var (
 	ErrAdapterRequired       = errors.New("bridge: adapter is required")
