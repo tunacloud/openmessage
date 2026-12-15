@@ -18,6 +18,7 @@ func (s *Source) SearchMessagesFiltered(
 		return nil, err
 	}
 	messages, err := s.messages.SearchMessages(context.Background(), query, sqlite.SearchQuery{
+		ExcludedAccountID:    s.messageExcludedAccount,
 		ConversationID:       filter.ConversationID,
 		SenderCanonicalValue: filter.Phone,
 		SinceMS:              filter.SinceMS,

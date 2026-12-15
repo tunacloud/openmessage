@@ -502,9 +502,7 @@ type LegacySendResult struct {
 	Success   bool   `json:"success"`
 }
 
-// LegacySendText routes a text send through the daemon's legacy /api/send
-// surface. Only valid against daemons running with v2 send disabled; a
-// v2-primary daemon rejects this route deterministically.
+// LegacySendText routes a text send through /api/send on a legacy-primary daemon.
 func (c *Client) LegacySendText(ctx context.Context, conversationID, message, replyToID, idempotencyKey string) (LegacySendResult, error) {
 	payload := struct {
 		ConversationID string `json:"conversation_id"`
@@ -517,6 +515,20 @@ func (c *Client) LegacySendText(ctx context.Context, conversationID, message, re
 		return LegacySendResult{}, err
 	}
 	return result, nil
+}
+
+// LegacyScheduleText queues text in the legacy scheduler.
+func (c *Client) LegacyScheduleText(ctx context.Context, conversationID, body string, sendAtMS int64) (string, error) {
+	payload := struct {
+		ConversationID string `json:"conversation_id"`
+		Body           string `json:"body"`
+		SendAtMS       int64  `json:"send_at"`
+	}{conversationID, body, sendAtMS}
+	var result struct {
+		ID string `json:"id"`
+	}
+	err := c.postJSON(ctx, "/api/schedule", payload, &result)
+	return result.ID, err
 }
 
 // LegacySendMedia routes a media send through the daemon's legacy

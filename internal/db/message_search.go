@@ -407,6 +407,9 @@ func searchLikePattern(query string) string {
 func searchFilterConditions(f SearchFilter, prefix string) ([]string, []any) {
 	var conditions []string
 	var args []any
+	if f.OmitTelegram {
+		conditions = append(conditions, prefix+"source_platform <> 'telegram'")
+	}
 	if f.Phone != "" {
 		conditions = append(conditions, prefix+"sender_number = ?")
 		args = append(args, f.Phone)

@@ -61,7 +61,7 @@ func main() {
 	var matchIDs []string
 	var convNames []string
 	for _, c := range convs {
-		if c.IsGroup {
+		if c.IsGroup || c.SourcePlatform == "telegram" {
 			continue
 		}
 		if strings.Contains(strings.ToLower(c.Name), nameLower) ||

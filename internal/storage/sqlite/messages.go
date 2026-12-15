@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/maxghenis/openmessage/internal/bridge"
 )
 
 // MessageDirection is the persisted direction of a normalized message.
@@ -64,11 +66,34 @@ type Message struct {
 // SenderCanonicalValue corresponds to db.SearchFilter.Phone at the read seam.
 type SearchQuery struct {
 	AccountID            string
+	ExcludedAccountID    string
 	ConversationID       string
 	SenderCanonicalValue string
 	SinceMS              int64
 	UntilMS              int64
 	Limit                int
+}
+
+// FindConversationForTelegramCommonMessage locates a direct or basic-group
+// message whose deletion update did not contain its conversation ID.
+func (r *MessageRepository) FindConversationForTelegramCommonMessage(ctx context.Context, accountID, remoteMessageID string) (string, error) {
+	var earliest, latest sql.NullString
+	err := r.store.db.QueryRowContext(ctx, `
+		SELECT min(m.conversation_id), max(m.conversation_id)
+		FROM messages AS m JOIN conversations AS c ON c.conversation_id = m.conversation_id
+		WHERE m.account_id = ? AND m.remote_message_id = ?
+			AND (c.remote_conversation_id LIKE 'user:%' OR c.remote_conversation_id LIKE 'chat:%')
+	`, accountID, remoteMessageID).Scan(&earliest, &latest)
+	if err != nil {
+		return "", fmt.Errorf("find conversation for account message: %w", err)
+	}
+	if !earliest.Valid {
+		return "", ErrNotFound
+	}
+	if earliest.String != latest.String {
+		return "", fmt.Errorf("account message ID %q is ambiguous", remoteMessageID)
+	}
+	return earliest.String, nil
 }
 
 // MessageProjection describes a normalized message and its attachments.
@@ -168,15 +193,16 @@ func (r *MessageRepository) AppendInbox(
 	return existingID, nil
 }
 
-// Unprocessed returns durable frames in receipt order. Multiple workers may
-// observe the same row; ProjectMessage provides the idempotent serialization
-// boundary.
+// Unprocessed returns durable frames in receipt order. Rowid resolves ties in
+// the millisecond clock so an edit or deletion follows the message it targets.
+// Multiple workers may observe the same row; ProjectMessage provides the
+// idempotent serialization boundary.
 func (r *MessageRepository) Unprocessed(ctx context.Context) ([]InboxRecord, error) {
 	rows, err := r.store.db.QueryContext(ctx, `
 		SELECT `+inboxColumns+`
 		FROM inbox
 		WHERE processed_at_ms IS NULL
-		ORDER BY received_at_ms, inbox_id
+		ORDER BY received_at_ms, rowid
 	`)
 	if err != nil {
 		return nil, fmt.Errorf("list unprocessed inbox records: %w", err)
@@ -304,10 +330,14 @@ func (r *MessageRepository) GetMessageByRemote(
 // newest message and the cursor, and walking a whole thread is quadratic.
 // Both columns are NOT NULL, so the two forms select the same rows.
 const (
+	// Telegram keeps deletion markers for late update replay and read cursors.
+	// Exclude them before LIMIT so a page of markers cannot hide older text.
+	visibleMessagePredicate   = ` (account_id <> '` + bridge.TelegramAccountID + `' OR state <> 'deleted') `
 	messagesBeforeCursorQuery = `
 		SELECT ` + messageColumns + `
 		FROM messages
 		WHERE conversation_id = ?
+		  AND ` + visibleMessagePredicate + `
 		  AND (occurred_at_ms, message_id) < (?, ?)
 		ORDER BY occurred_at_ms DESC, message_id DESC
 		LIMIT ?
@@ -316,6 +346,7 @@ const (
 		SELECT ` + messageColumns + `
 		FROM messages
 		WHERE conversation_id = ?
+		  AND ` + visibleMessagePredicate + `
 		  AND (occurred_at_ms, message_id) > (?, ?)
 		ORDER BY occurred_at_ms ASC, message_id ASC
 		LIMIT ?
@@ -338,6 +369,7 @@ func (r *MessageRepository) ListMessagesByConversation(
 		SELECT ` + messageColumns + `
 		FROM messages
 		WHERE conversation_id = ?
+		  AND ` + visibleMessagePredicate + `
 		ORDER BY occurred_at_ms DESC, message_id DESC
 		LIMIT ?
 	`
@@ -347,6 +379,7 @@ func (r *MessageRepository) ListMessagesByConversation(
 			SELECT ` + messageColumns + `
 			FROM messages
 			WHERE conversation_id = ? AND occurred_at_ms < ?
+			  AND ` + visibleMessagePredicate + `
 			ORDER BY occurred_at_ms DESC, message_id DESC
 			LIMIT ?
 		`
@@ -383,6 +416,7 @@ func (r *MessageRepository) ListMessagesByConversationAfter(
 		SELECT ` + messageColumns + `
 		FROM messages
 		WHERE conversation_id = ? AND occurred_at_ms > ?
+		  AND ` + visibleMessagePredicate + `
 		ORDER BY occurred_at_ms ASC, message_id ASC
 		LIMIT ?
 	`
@@ -429,7 +463,7 @@ func (r *MessageRepository) ListMessagesAroundMessage(
 	if err != nil {
 		return nil, err
 	}
-	if anchor.ConversationID != conversationID {
+	if anchor.ConversationID != conversationID || (anchor.AccountID == bridge.TelegramAccountID && anchor.State == MessageStateDeleted) {
 		return nil, fmt.Errorf("message %q in conversation %q: %w", messageID, conversationID, ErrNotFound)
 	}
 
@@ -504,7 +538,7 @@ func (r *MessageRepository) SearchMessages(
 // messages(account_id, sender_identity_id) -> identities(account_id,
 // identity_id) already makes a sender identity belong to the message's account.
 func searchMessagesStatement(query string, filter SearchQuery) (string, []any) {
-	conditions := []string{"m.body LIKE '%' || ? || '%'"}
+	conditions := []string{"m.body LIKE '%' || ? || '%'", visibleMessagePredicate}
 	args := []any{query}
 	if filter.AccountID != "" {
 		// direction's CHECK allows exactly these two values, so the IN changes
@@ -512,6 +546,10 @@ func searchMessagesStatement(query string, filter SearchQuery) (string, []any) {
 		// window per direction instead of reading the account's every row.
 		conditions = append(conditions, "m.account_id = ? AND m.direction IN ('incoming', 'outgoing')")
 		args = append(args, filter.AccountID)
+	}
+	if filter.ExcludedAccountID != "" {
+		conditions = append(conditions, "m.account_id <> ?")
+		args = append(args, filter.ExcludedAccountID)
 	}
 	if filter.ConversationID != "" {
 		conditions = append(conditions, "m.conversation_id = ?")

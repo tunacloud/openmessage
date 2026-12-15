@@ -8,6 +8,7 @@ import (
 	"github.com/mark3labs/mcp-go/server"
 
 	"github.com/maxghenis/openmessage/internal/app"
+	"github.com/maxghenis/openmessage/internal/db"
 )
 
 var (
@@ -21,15 +22,26 @@ var (
 )
 
 func sendToConversationTool(v2Enabled ...bool) mcp.Tool {
+	return sendToConversationToolForMode(v2Requested(v2Enabled), false)
+}
+
+func sendToConversationToolForMode(durableSend, telegram bool) mcp.Tool {
 	description := "Send a text message to an existing conversation by conversation ID across supported platforms"
+	if durableSend || telegram {
+		description += ". For a linked Telegram account, use a selected existing chat and the user's requested message text."
+	}
+	if durableSend {
+		description += v2DeliveryDescription
+	}
 	options := []mcp.ToolOption{
 		mcp.WithDescription(description),
 		mcp.WithString("conversation_id", mcp.Required(), mcp.Description("Existing conversation ID from list_conversations or get_conversation")),
 		mcp.WithString("message", mcp.Required(), mcp.Description("Message text to send")),
 	}
-	if v2Requested(v2Enabled) {
-		options[0] = mcp.WithDescription(description + v2DeliveryDescription)
+	if durableSend {
 		options = append(options, mcp.WithString("idempotency_key", mcp.Description(v2IdempotencyDescription)))
+	} else if telegram {
+		options = append(options, mcp.WithString("idempotency_key", mcp.Description("Reuse this key if retrying a Telegram send.")))
 	}
 	options = append(options,
 		mcp.WithDestructiveHintAnnotation(false),
@@ -50,6 +62,19 @@ func sendToConversationHandler(a *app.App, v2Options ...*V2Dependencies) server.
 		}
 		if message == "" {
 			return errorResult("message is required"), nil
+		}
+		if (v2 == nil || !v2.V2Primary) && db.IsTelegramConversationID(conversationID) && a.TelegramSend != nil {
+			key, err := v2IdempotencyKey(args)
+			if err != nil {
+				return errorResult(err.Error()), nil
+			}
+			msg, err := a.TelegramSend(ctx, conversationID, message, "", key, "")
+			if err != nil {
+				return errorResult(fmt.Sprintf("Telegram send %s: %v", key, err)), nil
+			}
+			return structuredResult(map[string]any{
+				"ok": true, "message": summarizeSentMessage(msg), "idempotency_key": key,
+			}, fmt.Sprintf("Message sent to Telegram chat %s.", conversationID)), nil
 		}
 		if v2 != nil {
 			return submitV2Text(ctx, a, v2, args, conversationID, message), nil

@@ -19,6 +19,7 @@ func (r *MessageRepository) ApplyMessageMutation(
 	kind string,
 	body string,
 	inboxID string,
+	redactDeleted ...bool,
 ) (updated bool, err error) {
 	if kind != "edit" && kind != "delete" {
 		return false, fmt.Errorf("apply message mutation: unsupported kind %q", kind)
@@ -88,11 +89,12 @@ func (r *MessageRepository) ApplyMessageMutation(
 	case "delete":
 		result, err = tx.ExecContext(ctx, `
 			UPDATE messages
-			SET state = 'deleted', updated_at_ms = MAX(updated_at_ms, ?)
+			SET state = 'deleted', updated_at_ms = MAX(updated_at_ms, ?),
+			    body = CASE WHEN ? THEN '' ELSE body END
 			WHERE account_id = ?
 			  AND conversation_id = ?
 			  AND remote_message_id = ?
-		`, nowMS, accountID, conversationID, remoteMessageID)
+		`, nowMS, len(redactDeleted) > 0 && redactDeleted[0], accountID, conversationID, remoteMessageID)
 	}
 	if err != nil {
 		if isSQLiteConstraint(err) {

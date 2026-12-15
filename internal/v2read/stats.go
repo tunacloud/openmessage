@@ -192,6 +192,9 @@ func (s *Source) LatestConversationPreviews(ids []string) (map[string]string, er
 			continue
 		}
 		message := messages[0]
+		if !s.messageVisible(message) {
+			continue
+		}
 		attachment, hasAttachment, err := s.messageAttachment(
 			context.Background(), message.MessageID,
 		)

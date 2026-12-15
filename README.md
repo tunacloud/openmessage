@@ -1,6 +1,6 @@
 # OpenMessage
 
-OpenMessage is a local-first messaging workspace for Google Messages, WhatsApp, and Signal. Use it from the native macOS app, the localhost web UI, or any MCP-compatible client.
+OpenMessage is a local-first messaging workspace for Google Messages, WhatsApp, Signal, and Telegram chats. Use it from the native macOS app, the localhost web UI, or any MCP-compatible client.
 
 Built on [mautrix/gmessages](https://github.com/mautrix/gmessages) (libgm) for the Google Messages protocol and [mcp-go](https://github.com/mark3labs/mcp-go) for the MCP server.
 
@@ -152,6 +152,18 @@ Demo mode starts the same local UI on the normal port, but:
 
 This is the safest way to capture website screenshots, App Store assets, or demo recordings without real messages bleeding back in.
 
+### Link a Telegram account on a self-hosted backend
+
+Telegram uses the [Telegram API](https://core.telegram.org/api). Obtain an API ID and hash under **API development tools** at [my.telegram.org](https://my.telegram.org). Enter them under **Platforms → Telegram** and select **Save API credentials**. Server operators can also set `OPENMESSAGES_TELEGRAM_API_ID` and `OPENMESSAGES_TELEGRAM_API_HASH` in the service environment.
+
+Linking works with either store. Select **Connect Telegram**, then scan the QR code from **Settings → Devices → Link Desktop Device** in Telegram. Complete two-step verification in OpenMessage if prompted.
+
+OpenMessage keeps one Telegram account per data directory. The Telegram session and credentials saved through Platforms live in `telegram/` under that directory. Unlinking revokes the session and keeps synced messages in the local inbox. Re-link the same account to resume syncing. If Telegram revoked the session, use **Connect Telegram** to link again.
+
+OpenMessage discovers joined Telegram groups and supergroups when it connects, including archived groups. It loads up to 30 recent messages from each of up to 30 recent chats and uses the latest message when available for older groups. Direct chats and ordinary groups support text, replies, and read state. Forum and content-protected groups appear by name. Use Telegram for forum topics, broadcast channels, Secret Chats, media, and messages with content protection or automatic deletion.
+
+For a user-directed MCP send, select the existing chat with `list_conversations(source_platform="telegram")`, then use `send_to_conversation(conversation_id=..., message=...)` with the user's requested text. Telegram message bodies are available in the local inbox. MCP read tools return chat metadata for selecting a destination and omit Telegram message bodies.
+
 ### 4. Connect to Claude Code
 
 Add to `~/.mcp.json`:
@@ -283,6 +295,8 @@ The macOS app target lives under `OpenMessage/`.
 | `OPENMESSAGES_MACOS_NOTIFICATIONS` | interactive macOS `serve` sessions only | Enable/disable native macOS notifications for fresh inbound live messages (`1`/`0`). Click-through opens the matching thread when `terminal-notifier` is available. The macOS app sets this to `0` and posts its own notifications (with tap-to-open and active-thread suppression) instead. |
 | `OPENMESSAGES_SIGNAL_TMP_SWEEP` | enabled | Set to `0` to disable the cleanup of stale signal-cli temp directories (the app-owned run dirs plus `libsignal*` dirs older than 24h that pre-v0.2.10 builds leaked into the system temp dir — see #27). |
 | `OPENMESSAGES_SIGNAL_CLI` | auto-detected `signal-cli` | Optional path to a specific `signal-cli` binary. |
+| `OPENMESSAGES_TELEGRAM_API_ID` | unset | Telegram app API ID for account linking on a self-hosted backend. Set together with `OPENMESSAGES_TELEGRAM_API_HASH`. |
+| `OPENMESSAGES_TELEGRAM_API_HASH` | unset | Telegram app API hash. Keep it in the backend's service environment. |
 | `OPENMESSAGE_FFMPEG_PATH` | auto-detected `ffmpeg` | Optional path to an `ffmpeg` binary (must include `libx264`) for converting WhatsApp animated GIFs to silent H.264 MP4s. On macOS, `/opt/homebrew/bin/ffmpeg` and `/usr/local/bin/ffmpeg` are also probed automatically. |
 | `OPENMESSAGES_GOOGLE_AVATAR_SYNC` | enabled | Set to `0` to disable Google contact avatar sync. The older singular `OPENMESSAGE_GOOGLE_AVATAR_SYNC` name is also accepted. |
 | `OPENMESSAGES_EXPORT_DIR` | `~/Documents/OpenMessage` | Directory for `generate_viz` / `render_story` HTML outputs and photo inputs when using the default confined export mode. |

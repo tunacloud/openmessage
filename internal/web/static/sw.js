@@ -5,6 +5,7 @@ const STATIC_ASSETS = [
   '/manifest.webmanifest',
   '/favicon.svg',
   '/platform-signal.svg',
+  '/platform-telegram.svg',
   '/platform-whatsapp.svg',
   '/pwa-icon-192.png',
   '/pwa-icon-512.png',
