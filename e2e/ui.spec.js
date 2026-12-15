@@ -4832,9 +4832,10 @@ test('rerenders when an older visible message changes outside the former tail wi
 test('ignores stale avatar fetches when reusing an avatar node', async ({ page }) => {
   await page.evaluate(() => {
     window.__avatarHydrationTest = { pending: [] };
-    window.__openMessageTestHooks.installAvatarFetchOverride((...args) => new Promise((resolve) => {
-      window.__avatarHydrationTest.pending.push({ args, resolve });
-    }));
+    window.__openMessageTestHooks.installAvatarFetchOverride((name) => {
+      if (!['First Avatar Fixture', 'Second Avatar Fixture'].includes(name)) return null;
+      return new Promise((resolve) => window.__avatarHydrationTest.pending.push(resolve));
+    });
 
     const host = document.createElement('div');
     host.id = 'e2e-avatar-host';
@@ -4842,13 +4843,13 @@ test('ignores stale avatar fetches when reusing an avatar node', async ({ page }
     document.body.appendChild(host);
 
     window.__openMessageTestHooks.renderAvatarElement(host, {
-      name: 'Sarah Chen',
+      name: 'First Avatar Fixture',
       numbers: ['+14155550105'],
       text: 'S',
       background: '#111827',
     });
     window.__openMessageTestHooks.renderAvatarElement(host, {
-      name: 'Marcus Johnson',
+      name: 'Second Avatar Fixture',
       numbers: ['+12125550106'],
       text: 'M',
       background: '#1f2937',
@@ -4858,18 +4859,18 @@ test('ignores stale avatar fetches when reusing an avatar node', async ({ page }
   await expect.poll(async () => page.evaluate(() => window.__avatarHydrationTest.pending.length)).toBe(2);
 
   await page.evaluate(() => {
-    window.__avatarHydrationTest.pending[0].resolve('data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=');
+    window.__avatarHydrationTest.pending[0]('data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=');
   });
   await expect
     .poll(async () => page.evaluate(() => document.querySelector('#e2e-avatar-host img')?.alt || ''))
-    .not.toBe('Sarah Chen photo');
+    .not.toBe('First Avatar Fixture photo');
 
   await page.evaluate(() => {
-    window.__avatarHydrationTest.pending[1].resolve('data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=');
+    window.__avatarHydrationTest.pending[1]('data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=');
   });
   await expect
     .poll(async () => page.evaluate(() => document.querySelector('#e2e-avatar-host img')?.alt || ''))
-    .toBe('Marcus Johnson photo');
+    .toBe('Second Avatar Fixture photo');
 });
 
 test('hydrates the full emoji grid only when requested', async ({ page }) => {
