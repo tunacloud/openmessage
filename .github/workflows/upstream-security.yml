@@ -1,0 +1,92 @@
+name: Upstream Security
+
+on:
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "43 10 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  go-vulnerabilities:
+    name: Go vulnerability scan (${{ matrix.goos }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        goos: [linux, darwin]
+    env:
+      GOWORK: 'off'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Install govulncheck
+        run: GOBIN="$RUNNER_TEMP/security-tools" go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+      - name: Scan application source
+        env:
+          GOOS: ${{ matrix.goos }}
+          CGO_ENABLED: '0'
+          GOFLAGS: -mod=readonly
+        run: '"$RUNNER_TEMP/security-tools/govulncheck" ./...'
+
+  npm-vulnerabilities:
+    name: npm lockfile audit (${{ matrix.directory }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        directory: ['.', site]
+    defaults:
+      run:
+        working-directory: ${{ matrix.directory }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Audit dependencies
+        run: npm audit --package-lock-only --ignore-scripts --audit-level low --fetch-retries=1 --fetch-timeout=30000
+
+  upstream-drift:
+    name: Check for upstream commits
+    if: github.repository == 'tunacloud/openmessage' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch and report upstream main
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -c http.lowSpeedLimit=1024 -c http.lowSpeedTime=30 fetch --no-tags --no-recurse-submodules \
+            https://github.com/MaxGhenis/openmessage.git \
+            refs/heads/main:refs/remotes/upstream/main
+          fork=$(git rev-parse HEAD)
+          upstream=$(git rev-parse refs/remotes/upstream/main)
+          common=$(git merge-base "$fork" "$upstream")
+          pending=$(git rev-list --count "$fork..$upstream")
+          {
+            echo "## OpenMessage upstream"
+            echo
+            printf 'Fork main `%s`\n' "$fork"
+            echo
+            echo "Upstream commits to review **$pending**"
+            echo
+            echo "[Review upstream changes](https://github.com/MaxGhenis/openmessage/compare/$common...$upstream)"
+          } >> "$GITHUB_STEP_SUMMARY"
