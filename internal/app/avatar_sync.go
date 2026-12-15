@@ -59,7 +59,8 @@ func (a *App) QueueGoogleAvatarCandidates(candidates []db.ContactAvatarCandidate
 		return
 	}
 	for _, candidate := range candidates {
-		if db.ContactAvatarID(candidate) == "" {
+		if db.ContactAvatarID(candidate) == "" ||
+			(strings.TrimSpace(candidate.PhoneNumber) != "" && db.NormalizeAvatarPhone(candidate.PhoneNumber) == "") {
 			continue
 		}
 		select {

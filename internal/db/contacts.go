@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode"
 )
 
 func (s *Store) UpsertContact(c *Contact) error {
@@ -204,24 +205,32 @@ func containsInsensitive(s, sub string) bool {
 	return strings.Contains(strings.ToLower(s), sub)
 }
 
+// NormalizeAvatarPhone returns the lookup key for a full phone number.
+// Short codes and sender addresses containing letters have no phone lookup key.
 func NormalizeAvatarPhone(phone string) string {
+	phone = strings.TrimSpace(phone)
+	international := strings.HasPrefix(phone, "+")
 	var digits strings.Builder
-	for _, r := range phone {
-		if r >= '0' && r <= '9' {
+	for _, r := range strings.TrimPrefix(phone, "+") {
+		switch {
+		case r >= '0' && r <= '9':
 			digits.WriteRune(r)
+		case unicode.IsSpace(r) || strings.ContainsRune("-().", r):
+		default:
+			return ""
 		}
 	}
-	if digits.Len() == 0 {
-		return strings.TrimSpace(phone)
+	if digits.Len() < 7 || digits.Len() > 15 {
+		return ""
 	}
 	value := digits.String()
+	if international {
+		return "+" + value
+	}
 	if len(value) == 10 {
 		return "+1" + value
 	}
 	if len(value) == 11 && strings.HasPrefix(value, "1") {
-		return "+" + value
-	}
-	if strings.HasPrefix(strings.TrimSpace(phone), "+") {
 		return "+" + value
 	}
 	return value
@@ -303,6 +312,9 @@ func (s *Store) MarkContactAvatarChecked(candidate ContactAvatarCandidate, nowMS
 	return err
 }
 
+// GetContactAvatar checks participant ID, contact ID, then phone number.
+// When a sender address is supplied, it must be a full phone number and agree
+// with the cached number even if an ID matches.
 func (s *Store) GetContactAvatar(sourcePlatform, participantID, contactID, phoneNumber string) (*ContactAvatar, error) {
 	source := strings.ToLower(strings.TrimSpace(sourcePlatform))
 	if source == "" {
@@ -310,14 +322,17 @@ func (s *Store) GetContactAvatar(sourcePlatform, participantID, contactID, phone
 	}
 	participantID = strings.TrimSpace(participantID)
 	contactID = strings.TrimSpace(contactID)
-	phoneNumber = NormalizeAvatarPhone(phoneNumber)
+	phone := NormalizeAvatarPhone(phoneNumber)
+	if strings.TrimSpace(phoneNumber) != "" && phone == "" {
+		return nil, nil
+	}
 	queries := []struct {
 		where string
 		args  []any
 	}{
 		{"source_platform = ? AND participant_id = ? AND participant_id != ''", []any{source, participantID}},
 		{"source_platform = ? AND contact_id = ? AND contact_id != ''", []any{source, contactID}},
-		{"source_platform = ? AND phone_number = ? AND phone_number != ''", []any{source, phoneNumber}},
+		{"source_platform = ? AND phone_number = ? AND phone_number != ''", []any{source, phone}},
 	}
 	for _, q := range queries {
 		if len(q.args) < 2 || q.args[1] == "" {
@@ -327,10 +342,10 @@ func (s *Store) GetContactAvatar(sourcePlatform, participantID, contactID, phone
 			SELECT avatar_id, source_platform, participant_id, contact_id, phone_number,
 				display_name, mime_type, image_data, image_hash, updated_at_ms, last_checked_at_ms
 			FROM contact_avatars
-			WHERE `+q.where+`
+			WHERE `+q.where+` AND (? = '' OR phone_number = ?)
 			ORDER BY CASE WHEN image_hash != '' THEN 0 ELSE 1 END, updated_at_ms DESC
 			LIMIT 1
-		`, q.args...)
+		`, append(q.args, phone, phone)...)
 		avatar := &ContactAvatar{}
 		err := row.Scan(
 			&avatar.AvatarID,
