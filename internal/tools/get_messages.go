@@ -55,7 +55,7 @@ func getMessagesHandler(a *app.App, configured ...Options) server.ToolHandlerFun
 		} else {
 			// Keep the legacy call exact: unlike filtered search, GetMessages does
 			// not add message_id as a timestamp tie-breaker.
-			msgs, err = a.Store.GetMessages(phone, afterMS, beforeMS, limit)
+			msgs, err = a.Store.ListMessagesForMCP(phone, afterMS, beforeMS, limit)
 		}
 		if err != nil {
 			return errorResult(fmt.Sprintf("query failed: %v", err)), nil

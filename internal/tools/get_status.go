@@ -34,7 +34,7 @@ var (
 
 func getStatusTool() mcp.Tool {
 	return mcp.NewTool("get_status",
-		mcp.WithDescription("Get connection and pairing status for Google Messages, WhatsApp, and Signal"),
+		mcp.WithDescription("Get connection and pairing status for Google Messages, WhatsApp, Signal, and Telegram"),
 		mcp.WithReadOnlyHintAnnotation(true),
 		mcp.WithDestructiveHintAnnotation(false),
 	)
@@ -65,7 +65,11 @@ func getStatusHandler(a *app.App, configured ...Options) server.ToolHandlerFunc 
 		whatsApp := whatsAppStatus(a)
 		signal := signalStatus(a)
 
-		overallConnected := google.Connected || whatsApp.Connected || signal.Connected
+		var telegramConnected, telegramPaired bool
+		if options.TelegramStatus != nil {
+			telegramConnected, telegramPaired = options.TelegramStatus()
+		}
+		overallConnected := google.Connected || whatsApp.Connected || signal.Connected || telegramConnected
 		sb.WriteString("Overall: ")
 		if overallConnected {
 			sb.WriteString("connected\n")
@@ -114,6 +118,9 @@ func getStatusHandler(a *app.App, configured ...Options) server.ToolHandlerFunc 
 			fmt.Fprintf(&sb, "  Last error: %s\n", signal.LastError)
 		}
 
+		if options.TelegramStatus != nil {
+			fmt.Fprintf(&sb, "\nTelegram: connected=%v paired=%v\n", telegramConnected, telegramPaired)
+		}
 		if options.V2Primary {
 			sb.WriteString("\nServing store (v2):\n")
 			if len(storedPlatforms) == 0 {
@@ -132,6 +139,9 @@ func getStatusHandler(a *app.App, configured ...Options) server.ToolHandlerFunc 
 			"whatsapp":          whatsApp,
 			"signal":            signal,
 			"data_dir":          a.DataDir,
+		}
+		if options.TelegramStatus != nil {
+			payload["telegram"] = map[string]bool{"connected": telegramConnected, "paired": telegramPaired}
 		}
 		if options.V2Primary {
 			payload["stored_platforms"] = storedPlatforms

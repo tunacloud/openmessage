@@ -37,7 +37,7 @@ func conversationStatsHandler(a *app.App) server.ToolHandlerFunc {
 		}
 
 		// Get all messages for this conversation
-		msgs, err := a.Store.GetMessagesByConversation(convID, 100000)
+		msgs, err := (readsource.LegacyForMCP{Store: a.Store}).GetMessagesByConversation(convID, 100000)
 		if err != nil {
 			return errorResult(fmt.Sprintf("get messages: %v", err)), nil
 		}
@@ -121,7 +121,7 @@ func generateStoryHandler(a *app.App) server.ToolHandlerFunc {
 		style := strArg(args, "style")
 		apiKey := strArg(args, "api_key")
 
-		msgs, err := a.Store.GetMessagesByConversation(convID, 100000)
+		msgs, err := (readsource.LegacyForMCP{Store: a.Store}).GetMessagesByConversation(convID, 100000)
 		if err != nil {
 			return errorResult(fmt.Sprintf("get messages: %v", err)), nil
 		}
@@ -458,7 +458,7 @@ func collectPersonMessages(a *app.App, name string) ([]*db.Message, []string, er
 		return nil, nil, nil
 	}
 
-	msgs, err := a.Store.GetMessagesByConversations(matchingConvIDs, 500000)
+	msgs, err := (readsource.LegacyForMCP{Store: a.Store}).GetMessagesByConversations(matchingConvIDs, 500000)
 	if err != nil {
 		return nil, nil, fmt.Errorf("get messages: %v", err)
 	}

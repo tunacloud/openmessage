@@ -64,7 +64,12 @@ func (s *Source) batchMessages(
 		if err != nil {
 			return nil, err
 		}
-		merged = keepNewest(append(merged, rows...), limit)
+		for _, row := range rows {
+			if s.messageVisible(row) {
+				merged = append(merged, row)
+			}
+		}
+		merged = keepNewest(merged, limit)
 		if len(merged) == limit {
 			if oldest := merged[len(merged)-1].OccurredAtMS; oldest > floorMS {
 				floorMS = oldest

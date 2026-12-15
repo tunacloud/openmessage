@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/maxghenis/openmessage/internal/bridge"
 	"github.com/maxghenis/openmessage/internal/readsource"
 	"github.com/maxghenis/openmessage/internal/storage/sqlite"
 )
@@ -15,17 +16,26 @@ const sourceMessagePageSize = 200
 
 // Source reads canonical conversation/message DTOs from a v2 store.
 type Source struct {
-	store       *sqlite.Store
-	messages    *sqlite.MessageRepository
-	attachments *sqlite.MessageAttachmentRepository
-	outbox      *sqlite.OutboxRepository
-	reactions   *sqlite.ReactionRepository
+	store                  *sqlite.Store
+	messages               *sqlite.MessageRepository
+	attachments            *sqlite.MessageAttachmentRepository
+	outbox                 *sqlite.OutboxRepository
+	reactions              *sqlite.ReactionRepository
+	messageExcludedAccount string
 	// now times an attachment's unavailable mark; time.Now outside tests.
 	now func() time.Time
 
 	// batchPageQueries counts the page reads issued by the batch walks so
 	// tests can bound the read work, not just the result.
 	batchPageQueries atomic.Int64
+}
+
+// NewForMCP keeps chat metadata available for selecting a send destination.
+// Telegram message content stays out of the canonical MCP read paths.
+func NewForMCP(store *sqlite.Store) *Source {
+	source := New(store)
+	source.messageExcludedAccount = bridge.TelegramAccountID
+	return source
 }
 
 // New constructs a v2 canonical read source. A nil store is retained as an

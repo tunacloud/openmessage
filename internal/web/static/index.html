@@ -212,6 +212,7 @@ html, body {
 .auth-error { color: #ff6b6b; margin: 0; }
 
 .wa-panel {
+  --platform-control-height: 44px;
   width: min(680px, calc(100vw - 56px));
   max-height: calc(100vh - 56px);
   display: flex;
@@ -379,6 +380,12 @@ html, body {
   border-bottom: 1px solid var(--border);
 }
 
+.platforms-header .new-msg-close {
+  width: var(--platform-control-height);
+  height: var(--platform-control-height);
+  flex: none;
+}
+
 .platforms-header-copy {
   min-width: 0;
   flex: 1;
@@ -490,6 +497,91 @@ html, body {
   color: #a8cbff;
 }
 
+.platform-logo--telegram {
+  background: rgba(49, 160, 217, 0.18);
+}
+
+.platform-logo img {
+  display: block;
+  width: 24px;
+  height: 24px;
+}
+
+#telegram-section[hidden], .telegram-body [hidden] {
+  display: none;
+}
+
+.telegram-body {
+  display: grid;
+  gap: 12px;
+  margin-inline-start: 54px;
+  min-width: 0;
+}
+
+.telegram-form {
+  display: grid;
+  gap: 10px;
+}
+
+.telegram-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 10px;
+}
+
+.telegram-field {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.telegram-field input {
+  width: 100%;
+  min-width: 0;
+  height: var(--platform-control-height);
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-color: color-mix(in srgb, var(--text-secondary) 65%, var(--bg-surface));
+  border-radius: 9px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 400;
+}
+
+.telegram-field input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.telegram-copy {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.telegram-copy a {
+  color: var(--accent-strong);
+  text-underline-offset: 2px;
+}
+
+.telegram-body .wa-qr-card,
+.telegram-body .wa-error {
+  margin-inline-start: 0;
+}
+
+@media (max-width: 540px) {
+  .telegram-body { margin-inline-start: 0; }
+  .telegram-fields { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (prefers-color-scheme: light) {
+  #wa-overlay .wa-panel { background: var(--panel-strong); }
+}
+
 .platform-card-copy {
   min-width: 0;
   display: flex;
@@ -579,45 +671,51 @@ html, body {
 
 .wa-actions-row {
   display: flex;
-  gap: 10px;
+  gap: 8px;
   align-items: center;
   padding-left: 54px;
   flex-wrap: wrap;
 }
 
-.wa-actions-row.wrap {
-  flex-wrap: wrap;
-}
-
-.wa-connect-btn {
-  margin-top: 0;
-  flex: 0 0 auto;
-  min-width: 180px;
-}
-
-/* .new-msg-go (re)defines width:100% later in this sheet; inside an actions
-   row the connect button must share the line with the Reset button instead
-   of shoving it past the dialog edge, so scope a higher-specificity
-   override. */
-.wa-actions-row .wa-connect-btn {
-  width: auto;
-  flex: 1 1 180px;
-}
-
-.wa-reset-btn {
-  flex: 0 0 auto;
-  padding: 10px 14px;
-  border-radius: 12px;
+.platform-action {
+  min-height: var(--platform-control-height);
+  min-width: min(108px, 100%);
+  max-width: 100%;
+  padding: 3px 14px;
+  border-radius: var(--radius-md);
   border: 1px solid var(--border);
   background: rgba(255, 255, 255, 0.02);
   color: var(--text-secondary);
-  font: inherit;
+  font: 600 14px/18px var(--font-sans);
+  overflow-wrap: anywhere;
   cursor: pointer;
 }
 
-.wa-reset-btn:hover {
+.platform-action:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.platform-action--reset:hover:not(:disabled) {
   background: var(--accent-dim);
   color: var(--accent-strong);
+}
+
+.platform-action--primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.platform-action--primary:hover:not(:disabled) {
+  border-color: var(--accent-strong);
+  background: var(--accent-strong);
+  color: #fff;
+}
+
+.platform-action:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 .wa-pair-code {
@@ -628,6 +726,7 @@ html, body {
   background: none;
   border: none;
   padding: 0;
+  min-height: var(--platform-control-height);
   color: var(--accent-strong);
   font: inherit;
   font-size: 13px;
@@ -649,6 +748,7 @@ html, body {
 .wa-pair-code-input {
   flex: 1 1 180px;
   min-width: 160px;
+  min-height: var(--platform-control-height);
   padding: 10px 12px;
   border-radius: 12px;
   border: 1px solid var(--border);
@@ -692,29 +792,14 @@ html, body {
   margin-left: 54px;
 }
 
-.wa-tertiary-btn {
-  flex: 0 0 auto;
-  padding: 10px 14px;
-  border-radius: 12px;
-  border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.02);
-  color: var(--text-secondary);
-  font: inherit;
-  cursor: pointer;
-}
-
-.wa-tertiary-btn:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
-}
-
 .platforms-support {
   margin-top: 2px;
   padding: 14px 16px 0;
   border-top: 1px solid rgba(148, 163, 184, 0.12);
 }
 
-.platforms-support .wa-actions-row {
+.platforms-support .wa-actions-row,
+.telegram-body .wa-actions-row {
   padding-left: 0;
 }
 
@@ -938,6 +1023,10 @@ html, body {
   cursor: pointer;
   padding: 0;
   text-align: left;
+}
+
+.chat-header-name:disabled {
+  cursor: default;
 }
 
 .chat-header-main {
@@ -6472,8 +6561,8 @@ body::after {
               </div>
               <p class="wa-helper" id="gm-helper">Check SMS and RCS connection state and reconnect if your phone stops syncing.</p>
               <div class="wa-actions-row" id="gm-actions-row">
-                <button class="wa-connect-btn wa-reset-btn" id="gm-reconnect-btn" type="button">Reconnect Google Messages</button>
-                <button class="wa-tertiary-btn" id="gm-history-btn" type="button">Sync history</button>
+                <button class="platform-action platform-action--reset" id="gm-reconnect-btn" type="button">Reconnect Google Messages</button>
+                <button class="platform-action" id="gm-history-btn" type="button">Sync history</button>
               </div>
               <div class="wa-helper" id="gm-backfill-note"></div>
               <div class="new-msg-error wa-error" id="gm-error"></div>
@@ -6495,8 +6584,8 @@ body::after {
                 <div class="wa-qr-caption" id="wa-qr-caption"></div>
               </div>
               <div class="wa-actions-row">
-                <button class="new-msg-go wa-connect-btn" id="wa-connect-btn">Connect WhatsApp</button>
-                <button class="wa-reset-btn" id="wa-reset-btn" type="button">Reset</button>
+                <button class="platform-action platform-action--primary" id="wa-connect-btn" type="button">Connect WhatsApp</button>
+                <button class="platform-action platform-action--reset" id="wa-reset-btn" type="button">Reset</button>
               </div>
               <div class="wa-pair-code" id="wa-pair-code">
                 <button class="wa-linktext-btn" id="wa-pair-code-toggle" type="button">Can't scan? Link with a phone number instead</button>
@@ -6504,7 +6593,7 @@ body::after {
                   <p class="wa-helper">Enter your WhatsApp number in international format, then on your phone open WhatsApp &rarr; Linked devices &rarr; Link a device &rarr; <strong>Link with phone number instead</strong>, and type the code shown here.</p>
                   <div class="wa-actions-row">
                     <input class="wa-pair-code-input" id="wa-pair-code-input" type="tel" inputmode="tel" placeholder="+1 650 555 0116" autocomplete="tel">
-                    <button class="new-msg-go wa-connect-btn" id="wa-pair-code-btn" type="button">Get code</button>
+                    <button class="platform-action platform-action--primary" id="wa-pair-code-btn" type="button">Get code</button>
                   </div>
                   <div class="wa-pair-code-result" id="wa-pair-code-result" hidden>
                     <span class="wa-pair-code-label">Enter this code on your phone:</span>
@@ -6531,11 +6620,52 @@ body::after {
                 <div class="wa-qr-caption" id="signal-qr-caption"></div>
               </div>
               <div class="wa-actions-row">
-                <button class="new-msg-go wa-connect-btn" id="signal-connect-btn">Connect Signal</button>
-                <button class="wa-reset-btn" id="signal-reset-btn" type="button">Reset Signal</button>
+                <button class="platform-action platform-action--primary" id="signal-connect-btn" type="button">Connect Signal</button>
+                <button class="platform-action platform-action--reset" id="signal-reset-btn" type="button">Reset Signal</button>
               </div>
               <div class="wa-helper" id="signal-history-note"></div>
               <div class="new-msg-error wa-error" id="signal-error"></div>
+            </div>
+            <div class="wa-section" id="telegram-section" hidden>
+              <div class="wa-status-line">
+                <div class="platform-card-main">
+                  <div class="platform-logo platform-logo--telegram"><img src="/platform-telegram.svg" alt=""></div>
+                  <div class="platform-card-copy">
+                    <div class="platform-card-title">Telegram</div>
+                    <div class="platform-card-meta">Direct chats and groups</div>
+                  </div>
+                </div>
+                <span class="wa-state-pill" id="telegram-status-pill">Not linked</span>
+              </div>
+              <div class="telegram-body">
+                <form class="telegram-form" id="telegram-credentials-form" method="post" hidden>
+                  <p class="telegram-copy">Find your credentials under <strong>API development tools</strong> at <a href="https://my.telegram.org" target="_blank" rel="noreferrer">my.telegram.org</a>.</p>
+                  <div class="telegram-fields">
+                    <label class="telegram-field">API ID<input id="telegram-api-id" type="text" inputmode="numeric" pattern="[0-9]+" maxlength="10" autocomplete="off" required></label>
+                    <label class="telegram-field">API hash<input id="telegram-api-hash" type="password" maxlength="128" autocomplete="off" required></label>
+                  </div>
+                  <div class="wa-actions-row">
+                    <button class="platform-action platform-action--primary" type="submit">Save credentials</button>
+                    <button class="platform-action" id="telegram-configure-cancel" type="button" hidden>Cancel</button>
+                  </div>
+                </form>
+                <p class="telegram-copy" id="telegram-helper" hidden></p>
+                <div class="wa-qr-card" id="telegram-qr-card">
+                  <img class="wa-qr-image" id="telegram-qr-image" alt="Telegram sign-in QR code">
+                </div>
+                <form class="telegram-form" id="telegram-password-form" method="post" hidden>
+                  <label class="telegram-field">Two-step verification password<input id="telegram-password" type="password" maxlength="1024" autocomplete="current-password" required></label>
+                  <div class="wa-actions-row">
+                    <button class="platform-action platform-action--primary" type="submit">Verify password</button>
+                  </div>
+                </form>
+                <div class="wa-actions-row" id="telegram-connection-actions" hidden>
+                  <button class="platform-action platform-action--primary" id="telegram-connect-btn" type="button" hidden>Connect Telegram</button>
+                  <button class="platform-action" id="telegram-configure-btn" type="button" hidden>Change API credentials</button>
+                  <button class="platform-action platform-action--reset" id="telegram-unpair-btn" type="button" hidden>Unlink Telegram</button>
+                </div>
+                <div class="new-msg-error wa-error" id="telegram-error" role="status"></div>
+              </div>
             </div>
           </div>
           <div class="platforms-support">
@@ -6543,10 +6673,10 @@ body::after {
               <strong>Need help?</strong>
               <span>Export a local diagnostics snapshot before filing an issue.</span>
             </div>
-            <div class="wa-actions-row wrap">
-              <button class="wa-tertiary-btn" id="copy-diagnostics-btn" type="button">Copy diagnostics</button>
-              <button class="wa-tertiary-btn" id="download-diagnostics-btn" type="button">Export JSON</button>
-              <button class="wa-tertiary-btn" id="report-issue-btn" type="button">Report issue</button>
+            <div class="wa-actions-row">
+              <button class="platform-action" id="copy-diagnostics-btn" type="button">Copy diagnostics</button>
+              <button class="platform-action" id="download-diagnostics-btn" type="button">Export JSON</button>
+              <button class="platform-action" id="report-issue-btn" type="button">Report issue</button>
             </div>
           </div>
         </div>
@@ -6862,6 +6992,11 @@ body::after {
     qr_updated_at: 0,
     last_error: '',
   };
+  let telegramStatus = null;
+  let editingTelegramCredentials = false;
+  let telegramQRExpires = 0;
+  let telegramStatusPending = false;
+  let telegramActionPending = false;
   let signalStatus = {
     connected: false,
     paired: false,
@@ -7174,7 +7309,7 @@ body::after {
     imessage: { label: 'iMessage', short: 'IM', css: 'imessage' },
     gchat: { label: 'Google Chat', short: 'GC', css: 'gchat' },
     signal: { label: 'Signal', short: 'SIGNAL', css: 'signal', chipAsset: '/platform-signal.svg' },
-    telegram: { label: 'Telegram', short: 'TG', css: 'telegram' },
+    telegram: { label: 'Telegram', short: 'TG', css: 'telegram', chipAsset: '/platform-telegram.svg' },
   };
 
   const PLATFORM_ORDER = ['sms', 'rcs', 'google_messages', 'whatsapp', 'imessage', 'gchat', 'signal', 'telegram'];
@@ -7494,6 +7629,7 @@ body::after {
   function normalizeParticipantIdentifier(value) {
     const raw = String(value || '').trim().toLowerCase();
     if (!raw) return '';
+    if (/^user:\d+$/.test(raw)) return raw;
     const digits = raw.replace(/\D+/g, '');
     if (digits.length >= 7) return digits;
     return raw.replace(/\s+/g, ' ');
@@ -8328,7 +8464,8 @@ body::after {
     const platform = sourcePlatformOf(convo);
     return platform === 'sms'
       || (platform === 'whatsapp' && whatsAppStatus.connected)
-      || (platform === 'signal' && signalStatus.connected);
+      || (platform === 'signal' && signalStatus.connected)
+      || (platform === 'telegram' && telegramStatus?.connected);
   }
 
   function conversationCanSendNow(convo) {
@@ -8337,6 +8474,7 @@ body::after {
     if (platform === 'sms') return googleStatus.connected && !googleStatus.needs_repair;
     if (platform === 'whatsapp') return whatsAppStatus.connected;
     if (platform === 'signal') return signalStatus.connected;
+    if (platform === 'telegram') return !!telegramStatus?.connected;
     return false;
   }
 
@@ -8352,6 +8490,7 @@ body::after {
     if (platform === 'signal') {
       return signalStatus.connected || signalStatus.paired;
     }
+    if (platform === 'telegram') return !!(telegramStatus?.connected || telegramStatus?.paired);
     return false;
   }
 
@@ -9235,6 +9374,7 @@ body::after {
     if (sibling) {
       return `Open the ${platformMeta(displayPlatformForRoute(sibling)).label} route to reply`;
     }
+    if (sourcePlatformOf(convo) === 'telegram') return 'Link Telegram in Platforms to reply';
     return 'Read-only route';
   }
 
@@ -10099,9 +10239,12 @@ body::after {
         });
       }
     }
+    const telegramGroup = !!activeConversation.IsGroup && sourcePlatformOf(activeConversation) === 'telegram';
+    const membersLink = !!activeConversation.IsGroup && !telegramGroup;
+    $chatHeaderName.disabled = telegramGroup;
     const details = [];
     if (activeConversation.IsGroup) {
-      const memberCount = groupMemberEntries(activeConversation).length;
+      const memberCount = membersLink ? groupMemberEntries(activeConversation).length : 0;
       details.push(memberCount ? `${memberCount} member${memberCount === 1 ? '' : 's'}` : 'Group chat');
     }
     const typingText = typingStatusText(activeConversation);
@@ -10110,7 +10253,6 @@ body::after {
       $chatHeaderStatus.textContent = nextStatusText;
     }
     $chatHeaderStatus.classList.toggle('typing', !!typingText);
-    const membersLink = !!activeConversation.IsGroup;
     $chatHeaderStatus.classList.toggle('members-link', membersLink);
     if (membersLink) {
       $chatHeaderStatus.setAttribute('role', 'button');
@@ -11866,6 +12008,7 @@ body::after {
     if (platform === 'sms') return googleStatus.connected && !googleStatus.needs_repair;
     if (platform === 'whatsapp') return whatsAppStatus.connected;
     if (platform === 'signal') return signalStatus.connected;
+    if (platform === 'telegram') return !!telegramStatus?.connected;
     return false;
   }
 
@@ -11901,6 +12044,7 @@ body::after {
       sms: platformReadyForQueuedSend('sms'),
       whatsapp: platformReadyForQueuedSend('whatsapp'),
       signal: platformReadyForQueuedSend('signal'),
+      telegram: platformReadyForQueuedSend('telegram'),
     };
     let changed = false;
     Object.keys(next).forEach(platform => {
@@ -17354,12 +17498,12 @@ body::after {
 
   if ($chatHeaderStatus) {
     $chatHeaderStatus.addEventListener('click', (event) => {
-      if (!activeConversation || !activeConversation.IsGroup) return;
+      if (!activeConversation || !$chatHeaderStatus.classList.contains('members-link')) return;
       event.stopPropagation();
       toggleContactPopover();
     });
     $chatHeaderStatus.addEventListener('keydown', (event) => {
-      if (!activeConversation || !activeConversation.IsGroup) return;
+      if (!activeConversation || !$chatHeaderStatus.classList.contains('members-link')) return;
       if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault();
         toggleContactPopover();
@@ -17812,6 +17956,7 @@ body::after {
     googleStatus = normalizeGoogleStatus(appStatus.google || { connected: !!appStatus.connected });
     whatsAppStatus = normalizeWhatsAppStatus(appStatus.whatsapp || {});
     signalStatus = normalizeSignalStatus(appStatus.signal || {});
+    telegramStatus = appStatus.telegram || null;
     backfillStatus = normalizeBackfillStatus(appStatus.backfill || {});
     updateQueuedSendPlatformReadiness();
     // Only re-render when something the always-on UI actually shows changed.
@@ -17823,12 +17968,12 @@ body::after {
     // Freshness timestamps are excluded entirely (they tick on every message).
     const overlayOpen = !!($waOverlay && $waOverlay.classList.contains('show'));
     const hasSecondaryPaired = whatsAppStatus.paired || whatsAppStatus.connected
-      || signalStatus.paired || signalStatus.connected;
+      || signalStatus.paired || signalStatus.connected || telegramStatus?.paired;
     const sig = JSON.stringify([
-      googleStatus, hasSecondaryPaired,
+      googleStatus, hasSecondaryPaired, telegramStatus?.connected,
       backfillStatus.running, allConversations.length,
       browserReportsOnline(), activeConvoId, overlayOpen,
-      overlayOpen ? [whatsAppStatus, signalStatus] : null,
+      overlayOpen ? [whatsAppStatus, signalStatus, telegramStatus] : null,
     ]);
     if (sig === lastStatusRenderSig) {
       scheduleQueuedSendFlush();
@@ -17866,7 +18011,7 @@ body::after {
     if (!$emptyStateTitle || activeConvoId) return;
 
     const noConversations = allConversations.length === 0;
-    const noPlatforms = !googleStatus.paired && !whatsAppStatus.paired && !whatsAppStatus.connected && !signalStatus.paired && !signalStatus.connected;
+    const noPlatforms = !googleStatus.paired && !whatsAppStatus.paired && !whatsAppStatus.connected && !signalStatus.paired && !signalStatus.connected && !telegramStatus?.paired;
     const googleDisconnected = googleDisconnectTimer === null && !googleStatus.connected
       && googleStatus.paired && !googleStatus.needs_pairing;
     let title = 'No conversations yet';
@@ -17981,6 +18126,7 @@ body::after {
 
   function renderWhatsAppOverlay() {
     if (!$waOverlay || !$waOverlay.classList.contains('show')) return;
+    renderTelegramConnection();
     $gmStatusPill.textContent = googleStatusText();
     $gmStatusPill.className = 'wa-state-pill';
     if (googleStatus.connected) {
@@ -18176,12 +18322,110 @@ body::after {
     }
   }
 
+  function renderTelegramConnection() {
+    const section = document.getElementById('telegram-section');
+    section.hidden = !telegramStatus;
+    if (!telegramStatus) return;
+    const status = telegramStatus;
+    const pairing = status.state === 'pairing';
+    const connecting = ['connecting', 'backoff'].includes(status.state);
+    const pill = document.getElementById('telegram-status-pill');
+    pill.textContent = !status.ready ? (status.credentials_configured ? 'Credentials saved' : 'Setup required') : status.connected ? 'Connected'
+      : status.password_required ? 'Password required' : pairing ? 'Awaiting scan'
+        : connecting ? 'Connecting…' : status.paired ? 'Needs reconnect' : 'Not linked';
+    pill.classList.toggle('connected', status.connected);
+    const connect = document.getElementById('telegram-connect-btn');
+    connect.hidden = !status.ready || status.connected || pairing || connecting || editingTelegramCredentials;
+    connect.disabled = telegramActionPending;
+    connect.textContent = status.paired ? 'Reconnect Telegram' : 'Connect Telegram';
+    const credentials = document.getElementById('telegram-credentials-form');
+    credentials.hidden = !status.can_configure || (status.credentials_configured && !editingTelegramCredentials);
+    credentials.querySelector('button').disabled = telegramActionPending;
+    const configure = document.getElementById('telegram-configure-btn');
+    configure.hidden = !status.can_configure || !status.credentials_configured || editingTelegramCredentials;
+    configure.disabled = telegramActionPending;
+    const cancel = document.getElementById('telegram-configure-cancel');
+    cancel.hidden = !editingTelegramCredentials;
+    cancel.disabled = telegramActionPending;
+    const unpair = document.getElementById('telegram-unpair-btn');
+    unpair.hidden = !status.paired && !pairing;
+    unpair.disabled = telegramActionPending;
+    unpair.textContent = pairing ? 'Cancel linking' : 'Unlink Telegram';
+    document.getElementById('telegram-connection-actions').hidden = connect.hidden && configure.hidden && unpair.hidden;
+    const password = document.getElementById('telegram-password-form');
+    password.hidden = !status.password_required;
+    password.querySelector('button').disabled = telegramActionPending;
+    if (!status.has_qr) {
+      document.getElementById('telegram-qr-card').classList.remove('active');
+      document.getElementById('telegram-qr-image').removeAttribute('src');
+      telegramQRExpires = 0;
+    }
+    const helper = document.getElementById('telegram-helper');
+    const instructions = pairing && !status.password_required
+      ? 'In Telegram on your phone, open Settings → Devices → Link Desktop Device.' : '';
+    helper.textContent = instructions;
+    helper.hidden = !instructions;
+  }
+
+  function showTelegramError(message) {
+    const error = document.getElementById('telegram-error');
+    error.textContent = message;
+    error.style.display = message ? 'block' : 'none';
+  }
+
+  async function refreshTelegramStatus() {
+    if (telegramStatusPending || telegramActionPending || !$waOverlay.classList.contains('show')) return;
+    telegramStatusPending = true;
+    try {
+      const status = await fetchJSON('/api/telegram/status');
+      if (telegramActionPending || !$waOverlay.classList.contains('show')) return;
+      applyAppStatus({ ...appStatus, telegram: status });
+      if (status.password_invalid) showTelegramError('Telegram rejected the password. Try again.');
+      if (status.error && status.state === 'unpaired') {
+        showTelegramError(status.error === 'rate_limited' ? 'Telegram is limiting sign-in attempts. Try again later.' : 'Telegram linking ended. Select Connect Telegram to try again.');
+      }
+      if (status.state === 'blocked') {
+        showTelegramError(status.error === 'account_mismatch'
+          ? 'Link the Telegram account previously used with this data directory.'
+          : 'Telegram could not connect. Check the API credentials or try linking again.');
+      }
+      if (status.has_qr && status.qr_expires_at_ms !== telegramQRExpires) {
+        const payload = await fetchJSON('/api/telegram/qr');
+        if (!telegramActionPending && $waOverlay.classList.contains('show') && telegramStatus?.has_qr) {
+          document.getElementById('telegram-qr-image').src = payload.png_data_url;
+          document.getElementById('telegram-qr-card').classList.add('active');
+          telegramQRExpires = status.qr_expires_at_ms;
+        }
+      }
+    } finally {
+      telegramStatusPending = false;
+    }
+  }
+
+  async function telegramAction(action, payload = {}) {
+    if (telegramActionPending) return;
+    telegramActionPending = true;
+    showTelegramError('');
+    renderTelegramConnection();
+    try {
+      const status = await postJSON(`/api/telegram/${action}`, payload);
+      if (action === 'configure') editingTelegramCredentials = false;
+      applyAppStatus({ ...appStatus, telegram: status });
+    } catch (err) {
+      showTelegramError(err.message || 'Telegram request failed');
+    } finally {
+      telegramActionPending = false;
+      renderTelegramConnection();
+    }
+  }
+
   function startWhatsAppPolling() {
     if (whatsAppPollTimer) return;
     whatsAppPollTimer = setInterval(() => {
       refreshWhatsAppStatus().catch(err => console.error('Failed to refresh WhatsApp status:', err));
       refreshSignalStatus().catch(err => console.error('Failed to refresh Signal status:', err));
       refreshBackfillStatus().catch(err => console.error('Failed to refresh backfill status:', err));
+      if (telegramStatus) refreshTelegramStatus().catch(() => {});
     }, 2500);
   }
 
@@ -18227,8 +18471,9 @@ body::after {
     $waOverlay.classList.add('show');
     renderWhatsAppOverlay();
     await refreshBackfillStatus().catch(() => {});
-    await refreshWhatsAppStatus();
-    await refreshSignalStatus();
+    await refreshWhatsAppStatus().catch(() => {});
+    await refreshSignalStatus().catch(() => {});
+    if (telegramStatus) await refreshTelegramStatus().catch(() => {});
     startWhatsAppPolling();
   }
 
@@ -18238,6 +18483,12 @@ body::after {
     stopWhatsAppPolling();
     clearWhatsAppError();
     clearSignalError();
+    const password = document.getElementById('telegram-password');
+    password.value = '';
+    document.getElementById('telegram-api-hash').value = '';
+    editingTelegramCredentials = false;
+    document.getElementById('telegram-qr-image').removeAttribute('src');
+    telegramQRExpires = 0;
   }
 
   // ─── Contacts / CRM view ───
@@ -18671,6 +18922,7 @@ body::after {
   async function checkStatus() {
     const wasWAConnected = !!whatsAppStatus.connected;
     const wasSignalConnected = !!signalStatus.connected;
+    const wasTelegramConnected = !!telegramStatus?.connected;
     const refreshActiveThreadForStatusChange = () => {
       refreshComposeRouteUI();
       if (activeConvoId && loadedMessages.length) {
@@ -18703,7 +18955,8 @@ body::after {
       applyAppStatus(status);
       const activePlatform = sourcePlatformOf(activeConversation);
       const activeConnectionChanged = (activePlatform === 'whatsapp' && wasWAConnected !== !!whatsAppStatus.connected)
-        || (activePlatform === 'signal' && wasSignalConnected !== !!signalStatus.connected);
+        || (activePlatform === 'signal' && wasSignalConnected !== !!signalStatus.connected)
+        || (activePlatform === 'telegram' && wasTelegramConnected !== !!telegramStatus?.connected);
       if (v2PrimaryChanged || capabilitiesChanged || activeConnectionChanged) {
         if (v2PrimaryChanged) syncOutboxMode();
         refreshActiveThreadForStatusChange();
@@ -18712,7 +18965,7 @@ body::after {
       browserOnline = browserReportsOnline();
       applyAppStatus({ connected: false });
       const activePlatform = sourcePlatformOf(activeConversation);
-      if ((activePlatform === 'whatsapp' && wasWAConnected) || (activePlatform === 'signal' && wasSignalConnected)) {
+      if ((activePlatform === 'whatsapp' && wasWAConnected) || (activePlatform === 'signal' && wasSignalConnected) || (activePlatform === 'telegram' && wasTelegramConnected)) {
         refreshActiveThreadForStatusChange();
       }
     }
@@ -21014,6 +21267,41 @@ body::after {
   if ($waPairCodeInput) $waPairCodeInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); requestWhatsAppPairCode().catch(err => showWhatsAppError(err.message || 'Failed to request pairing code')); } });
   if ($signalConnectBtn) $signalConnectBtn.addEventListener('click', () => { connectSignalBridge().catch(err => showSignalError(err.message || 'Failed to connect Signal')); });
   if ($signalResetBtn) $signalResetBtn.addEventListener('click', () => { resetSignalBridge().catch(err => showSignalError(err.message || 'Failed to reset Signal')); });
+  document.getElementById('telegram-connect-btn').addEventListener('click', () => telegramAction('connect'));
+  document.getElementById('telegram-configure-btn').addEventListener('click', () => {
+    editingTelegramCredentials = true;
+    renderTelegramConnection();
+    document.getElementById('telegram-api-id').focus();
+  });
+  document.getElementById('telegram-configure-cancel').addEventListener('click', () => {
+    editingTelegramCredentials = false;
+    document.getElementById('telegram-api-id').value = '';
+    document.getElementById('telegram-api-hash').value = '';
+    renderTelegramConnection();
+    document.getElementById('telegram-configure-btn').focus();
+  });
+  document.getElementById('telegram-credentials-form').addEventListener('submit', event => {
+    event.preventDefault();
+    const id = document.getElementById('telegram-api-id');
+    const hash = document.getElementById('telegram-api-hash');
+    if (id.value && hash.value && !telegramActionPending) {
+      const payload = {api_id: id.value, api_hash: hash.value};
+      hash.value = '';
+      telegramAction('configure', payload);
+    }
+  });
+  document.getElementById('telegram-unpair-btn').addEventListener('click', () => {
+    if (telegramStatus?.state === 'pairing' || window.confirm('Unlink this Telegram session? Synced messages will stay in OpenMessage.')) {
+      telegramAction('unpair');
+    }
+  });
+  document.getElementById('telegram-password-form').addEventListener('submit', event => {
+    event.preventDefault();
+    const input = document.getElementById('telegram-password');
+    const password = input.value;
+    input.value = '';
+    if (password) telegramAction('password', {password});
+  });
   if ($gmReconnectBtn) $gmReconnectBtn.addEventListener('click', () => {
     handleGooglePlatformAction().catch(err => showGoogleError(err.message || 'Failed to update Google Messages'));
   });

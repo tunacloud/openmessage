@@ -1360,7 +1360,7 @@ func TestHistoryWorkerRepeatedCatchUpIsIdempotent(t *testing.T) {
 // ---------------------------------------------------------------------------
 // (i) Registration
 
-func TestHistoryWorkerRegistrationIsGoogleOnly(t *testing.T) {
+func TestHistoryWorkerRegistrationRequiresSupportedPlatform(t *testing.T) {
 	store, err := sqlite.Open(filepath.Join(t.TempDir(), "store.sqlite3"))
 	if err != nil {
 		t.Fatalf("sqlite.Open(): %v", err)
@@ -1386,7 +1386,7 @@ func TestHistoryWorkerRegistrationIsGoogleOnly(t *testing.T) {
 		t.Run(string(platform), func(t *testing.T) {
 			const codec = "test.hwt.history"
 			_, err := NewWorker(config(DecoderRegistration{Codec: codec, Platform: platform, Decoder: decoder, History: true}))
-			want := fmt.Sprintf("history codec %q is only supported for %q", codec, bridge.PlatformGoogle)
+			want := fmt.Sprintf("history codec %q is unsupported for %q", codec, platform)
 			if err == nil || !strings.Contains(err.Error(), want) {
 				t.Fatalf("NewWorker(History on %s) error = %v, want %q", platform, err, want)
 			}
@@ -1425,8 +1425,8 @@ const (
 var (
 	hwtPropRosters     = [][]string{{hwtKarl, hwtShoshana}, {hwtShoshana, hwtAda}, {hwtKarl, hwtAda}}
 	hwtPropStaleRoster = []string{hwtAda, hwtBea}
-	hwtPropReactors = []string{hwtKarl, hwtShoshana, hwtAda}
-	hwtPropEmoji    = []string{"👍", "❤️", "😂"}
+	hwtPropReactors    = []string{hwtKarl, hwtShoshana, hwtAda}
+	hwtPropEmoji       = []string{"👍", "❤️", "😂"}
 )
 
 type hwtPropReaction struct{ Emoji, Actor string }

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -140,6 +141,8 @@ func (a *App) sendScheduledMessage(sm *db.ScheduledMessage) {
 	var msg *db.Message
 	if sm.MediaFilename != "" {
 		msg, err = a.sendScheduledMedia(sm)
+	} else if db.IsTelegramConversationID(sm.ConversationID) && a.TelegramSend != nil {
+		msg, err = a.TelegramSend(context.Background(), sm.ConversationID, sm.Body, sm.ReplyToID, "schedule/"+sm.ID, "")
 	} else {
 		send := a.sendScheduledText
 		if a.sendTextOverride != nil {
@@ -150,6 +153,7 @@ func (a *App) sendScheduledMessage(sm *db.ScheduledMessage) {
 	if err != nil {
 		a.Logger.Warn().Err(err).Str("scheduled_id", sm.ID).Msg("Scheduler: send failed")
 		if errors.Is(err, errScheduledSendUnconfirmed) ||
+			errors.Is(err, ErrTelegramSendUnconfirmed) || errors.Is(err, ErrTelegramLocalStore) ||
 			(signallive.IsCommandError(err) && !signallive.IsSendNotDispatchedError(err)) {
 			_ = a.Store.MarkScheduledMessageFailed(sm.ID, err.Error())
 			a.emitConversationsChange()
@@ -217,6 +221,8 @@ func (a *App) sendScheduledMedia(sm *db.ScheduledMessage) (*db.Message, error) {
 // existing conversation, routing by platform (WhatsApp / Signal / SMS-RCS).
 func (a *App) SendMediaToConversation(conversationID string, data []byte, filename, mime, caption, replyToID string) (*db.Message, error) {
 	switch a.conversationPlatform(conversationID) {
+	case "telegram":
+		return nil, errors.New("Telegram supports text only")
 	case "whatsapp":
 		return a.recordScheduledSend(a.SendWhatsAppMedia(conversationID, data, filename, mime, caption, replyToID))
 	case "signal":
@@ -292,6 +298,8 @@ func (a *App) sendSMSMedia(conversationID string, data []byte, filename, mime, c
 
 func (a *App) conversationPlatform(conversationID string) string {
 	switch {
+	case db.IsTelegramConversationID(conversationID):
+		return "telegram"
 	case strings.HasPrefix(conversationID, "whatsapp:"):
 		return "whatsapp"
 	case strings.HasPrefix(conversationID, "signal:"), strings.HasPrefix(conversationID, "signal-group:"):
@@ -310,6 +318,8 @@ func (a *App) conversationPlatform(conversationID string) string {
 
 func (a *App) routeReady(conversationID string) bool {
 	switch a.conversationPlatform(conversationID) {
+	case "telegram":
+		return a.TelegramConnected != nil && a.TelegramConnected()
 	case "whatsapp":
 		return a.WhatsAppStatus().Connected
 	case "signal":

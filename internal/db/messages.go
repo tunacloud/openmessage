@@ -540,8 +540,19 @@ func (s *Store) GetMessagesByConversationAfter(conversationID string, afterMS in
 }
 
 func (s *Store) GetMessages(phoneNumber string, afterMS, beforeMS int64, limit int) ([]*Message, error) {
+	return s.listMessages(phoneNumber, afterMS, beforeMS, limit, false)
+}
+
+func (s *Store) ListMessagesForMCP(phoneNumber string, afterMS, beforeMS int64, limit int) ([]*Message, error) {
+	return s.listMessages(phoneNumber, afterMS, beforeMS, limit, true)
+}
+
+func (s *Store) listMessages(phoneNumber string, afterMS, beforeMS int64, limit int, omitTelegram bool) ([]*Message, error) {
 	var conditions []string
 	var args []any
+	if omitTelegram {
+		conditions = append(conditions, "source_platform <> 'telegram'")
+	}
 
 	if phoneNumber != "" {
 		conditions = append(conditions, "sender_number = ?")
@@ -579,6 +590,7 @@ type SearchFilter struct {
 	SinceMS        int64  // only messages at/after this ms (0 = no lower bound)
 	UntilMS        int64  // only messages at/before this ms (0 = no upper bound)
 	Limit          int    // max rows (<=0 → 20)
+	OmitTelegram   bool
 }
 
 // ParseDayBound parses a since/until value into a millisecond timestamp for

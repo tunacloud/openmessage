@@ -144,6 +144,7 @@ type APIOptions struct {
 	ConnectSignal                       func() error
 	ReplaySignalRecovery                func() error
 	UnpairSignal                        func() error
+	Telegram                            *TelegramOptions
 	LeaveWhatsAppGroup                  func(conversationID string) error
 	WhatsAppQRCode                      func() (any, error)
 	SignalQRCode                        func() (any, error)
@@ -247,6 +248,7 @@ func APIHandlerWithOptions(store *db.Store, cli *client.Client, logger zerolog.L
 		reads = store
 	}
 	v1 := registerV1Routes(mux, store, logger, opts.V2, opts.V2Primary)
+	registerTelegramRoutes(mux, opts.Telegram)
 	diagnosticsStartedAt := time.Now()
 	getClient := func() *client.Client {
 		if opts.Client != nil {
@@ -431,6 +433,9 @@ func APIHandlerWithOptions(store *db.Store, cli *client.Client, logger zerolog.L
 		}
 		if opts.SignalStatus != nil {
 			payload["signal"] = opts.SignalStatus()
+		}
+		if opts.Telegram != nil {
+			payload["telegram"] = opts.Telegram.Status()
 		}
 		if opts.BackfillStatus != nil {
 			payload["backfill"] = opts.BackfillStatus()
@@ -743,6 +748,10 @@ func APIHandlerWithOptions(store *db.Store, cli *client.Client, logger zerolog.L
 		fetchLinkPreviewImage = linkPreviewService.FetchImage
 	}
 	sendMediaBytes := func(ctx context.Context, w http.ResponseWriter, convID string, data []byte, filename, mimeType, caption, replyToID, idempotencyKey string) {
+		if db.IsTelegramConversationID(convID) {
+			httpError(w, "Telegram supports text only", http.StatusNotImplemented)
+			return
+		}
 		proceed, handled := claimIdempotentSend(w, idempotencyKey, convID)
 		if !handled || !proceed {
 			return
@@ -1636,6 +1645,10 @@ func APIHandlerWithOptions(store *db.Store, cli *client.Client, logger zerolog.L
 			httpError(w, "conversation not found", 400)
 			return
 		}
+		if db.IsTelegramConversationID(convID) {
+			httpError(w, "Telegram supports text only", http.StatusNotImplemented)
+			return
+		}
 		data, filename, mime, ok := readFormFile(w, r, "file")
 		if !ok {
 			return
@@ -1862,6 +1875,10 @@ func APIHandlerWithOptions(store *db.Store, cli *client.Client, logger zerolog.L
 		idempotencyKey, err := normalizeSendIdempotencyKey(req.IdempotencyKey)
 		if err != nil {
 			httpError(w, err.Error(), 400)
+			return
+		}
+		if db.IsTelegramConversationID(req.ConversationID) {
+			sendLegacyTelegram(w, r, opts.Telegram, req.ConversationID, req.Message, req.ReplyToID, idempotencyKey, "")
 			return
 		}
 		proceed, handled := claimIdempotentSend(w, idempotencyKey, req.ConversationID)
@@ -2355,6 +2372,10 @@ func APIHandlerWithOptions(store *db.Store, cli *client.Client, logger zerolog.L
 			v1.react(w, r, req)
 			return
 		}
+		if db.IsTelegramConversationID(req.ConversationID) || strings.HasPrefix(req.MessageID, "telegram:") {
+			httpError(w, "Open the chat in Telegram to react", http.StatusNotImplemented)
+			return
+		}
 		if isWhatsAppConversation(req.ConversationID) {
 			if opts.SendWhatsAppReaction == nil {
 				httpError(w, "whatsapp reactions are not available", 501)
@@ -2445,6 +2466,10 @@ func APIHandlerWithOptions(store *db.Store, cli *client.Client, logger zerolog.L
 				publishMessages(convID)
 				publishConversations()
 			}
+			return
+		}
+		if db.IsTelegramConversationID(req.ConversationID) || strings.HasPrefix(req.MessageID, "telegram:") {
+			httpError(w, "Open the chat in Telegram to edit messages", http.StatusNotImplemented)
 			return
 		}
 		isWA := isWhatsAppConversation(req.ConversationID) || strings.HasPrefix(req.MessageID, "whatsapp:")
@@ -2880,6 +2905,9 @@ func APIHandlerWithOptions(store *db.Store, cli *client.Client, logger zerolog.L
 			httpError(w, "conversation_id is required", 400)
 			return
 		}
+		if markTelegramRead(w, r, opts, req.ConversationID) {
+			return
+		}
 		if err := store.MarkConversationRead(req.ConversationID); err != nil {
 			httpError(w, "mark read: "+err.Error(), 500)
 			return
@@ -2949,6 +2977,10 @@ func APIHandlerWithOptions(store *db.Store, cli *client.Client, logger zerolog.L
 		}
 		if draft == nil {
 			httpError(w, "draft not found", 404)
+			return
+		}
+		if db.IsTelegramConversationID(draft.ConversationID) {
+			sendLegacyTelegram(w, r, opts.Telegram, draft.ConversationID, req.Body, "", "draft/"+draft.DraftID, draft.DraftID)
 			return
 		}
 		if isWhatsAppConversation(draft.ConversationID) {
@@ -3171,6 +3203,10 @@ func APIHandlerWithOptions(store *db.Store, cli *client.Client, logger zerolog.L
 		convID := strings.TrimPrefix(r.URL.Path, "/api/story/")
 		if convID == "" {
 			httpError(w, "conversation_id required", 400)
+			return
+		}
+		if db.IsTelegramConversationID(convID) {
+			httpError(w, "Telegram chats are unavailable for story generation", http.StatusNotImplemented)
 			return
 		}
 		msgs, err := store.GetMessagesByConversation(convID, 100000)

@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+
+	"github.com/maxghenis/openmessage/internal/bridge"
 )
 
 // ReadCursor is the latest device-scoped read position for one conversation.
@@ -20,9 +22,8 @@ type ReadCursor struct {
 	UpdatedAtMS       int64
 }
 
-// UpsertReadCursor advances a cursor monotonically by read time. An older
-// write succeeds without changing the stored cursor; an equal time replaces
-// the message position and update timestamp.
+// UpsertReadCursor advances a cursor by read time, or by remote message ID
+// for Telegram, whose server supplies the read position directly.
 func (s *Store) UpsertReadCursor(cursor ReadCursor) error {
 	if err := upsertReadCursor(
 		context.Background(),
@@ -76,9 +77,12 @@ func upsertReadCursor(
 		) VALUES (?, ?, ?, ?, ?, NULL, ?)
 		ON CONFLICT(device_id, conversation_id) DO UPDATE SET
 			last_read_message_id = excluded.last_read_message_id,
-			last_read_at_ms      = excluded.last_read_at_ms,
+			last_read_at_ms      = max(read_cursors.last_read_at_ms, excluded.last_read_at_ms),
 			updated_at_ms        = excluded.updated_at_ms
-		WHERE excluded.last_read_at_ms >= read_cursors.last_read_at_ms
+		WHERE CASE WHEN excluded.account_id = ? THEN
+			coalesce((SELECT CAST(remote_message_id AS INTEGER) FROM messages WHERE message_id = excluded.last_read_message_id), 0)
+			>= coalesce((SELECT CAST(remote_message_id AS INTEGER) FROM messages WHERE message_id = read_cursors.last_read_message_id), 0)
+		ELSE excluded.last_read_at_ms >= read_cursors.last_read_at_ms END
 	`,
 		cursor.AccountID,
 		cursor.DeviceID,
@@ -86,6 +90,7 @@ func upsertReadCursor(
 		cursor.LastReadMessageID,
 		cursor.LastReadAtMS,
 		cursor.UpdatedAtMS,
+		bridge.TelegramAccountID,
 	)
 	if err != nil {
 		return mapConstraintError(err)

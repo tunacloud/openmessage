@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/maxghenis/openmessage/internal/app"
+	"github.com/maxghenis/openmessage/internal/db"
 	"github.com/maxghenis/openmessage/internal/localapi"
 )
 
@@ -97,6 +98,9 @@ func runSendWithDeps(ctx context.Context, deps sendCommandDeps, conversationID, 
 		if reachable {
 			return fmt.Errorf("check running OpenMessage mode: %w", err)
 		}
+		if db.IsTelegramConversationID(conversationID) {
+			return fmt.Errorf("start OpenMessage to send to Telegram: %w", err)
+		}
 		mode, modeErr := deps.mode()
 		if modeErr != nil {
 			return modeErr
@@ -107,6 +111,29 @@ func runSendWithDeps(ctx context.Context, deps sendCommandDeps, conversationID, 
 		return deps.legacySend(conversationID, message)
 	}
 	daemon.Token = controlTokenFromDaemonStatus(status, daemon.Token)
+	if !status.V2Primary && db.IsTelegramConversationID(conversationID) {
+		if notBeforeMS != nil {
+			id, err := daemon.LegacyScheduleText(ctx, conversationID, message, *notBeforeMS)
+			if err != nil {
+				return fmt.Errorf("schedule Telegram text: %w", err)
+			}
+			fmt.Fprintf(deps.output, "scheduled_id=%s\n", id)
+			return nil
+		}
+		if deps.newKey == nil {
+			deps.newKey = newCLIIdempotencyKey
+		}
+		key, err := deps.newKey()
+		if err != nil {
+			return err
+		}
+		result, err := daemon.LegacySendText(ctx, conversationID, message, "", key)
+		if err != nil {
+			return fmt.Errorf("send Telegram text with key %s: %w", key, err)
+		}
+		fmt.Fprintf(deps.output, "message_id=%s status=%s idempotency_key=%s\n", result.MessageID, result.Status, key)
+		return nil
+	}
 	if !status.V2Send && !status.V2Primary {
 		return deps.legacySend(conversationID, message)
 	}

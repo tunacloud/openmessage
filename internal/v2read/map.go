@@ -85,13 +85,20 @@ func (s *Source) mapConversation(
 		// threads render blank and unfindable in every conversation list.
 		name = directPeerName(infos)
 	}
+	unread := 0
+	if account.BridgeKey == "telegram" {
+		unread, err = s.store.TelegramUnreadCount(context.Background(), account.AccountID, conversation.ConversationID)
+		if err != nil {
+			return nil, err
+		}
+	}
 	return &db.Conversation{
 		ConversationID:   conversation.ConversationID,
 		Name:             name,
 		IsGroup:          conversation.Kind == sqlite.ConversationKindGroup,
 		Participants:     participants,
 		LastMessageTS:    conversation.LastMessageAtMS,
-		UnreadCount:      0,
+		UnreadCount:      unread,
 		SourcePlatform:   platformForBridgeKey(account.BridgeKey),
 		IsFavorite:       conversation.IsFavorite,
 		NotificationMode: string(conversation.NotificationMode),
@@ -182,6 +189,9 @@ func (s *Source) mapMessages(
 	}
 	mapped := make([]*db.Message, 0, len(messages))
 	for _, message := range messages {
+		if !s.messageVisible(message) {
+			continue
+		}
 		dto, err := s.mapMessage(message, accounts, reactions[message.MessageID])
 		if err != nil {
 			return nil, err
@@ -189,6 +199,13 @@ func (s *Source) mapMessages(
 		mapped = append(mapped, dto)
 	}
 	return mapped, nil
+}
+
+func (s *Source) messageVisible(message sqlite.Message) bool {
+	if message.AccountID != bridge.TelegramAccountID {
+		return true
+	}
+	return message.AccountID != s.messageExcludedAccount && message.State != sqlite.MessageStateDeleted
 }
 
 func (s *Source) mapMessage(

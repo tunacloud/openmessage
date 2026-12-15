@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/maxghenis/openmessage/internal/bridge"
 	"github.com/maxghenis/openmessage/internal/storage/blob"
 	"github.com/maxghenis/openmessage/internal/storage/sqlite"
 	"github.com/maxghenis/openmessage/internal/v2keys"
@@ -55,6 +56,10 @@ var platformAccounts = map[string]accountSpec{
 	"signal": {
 		Platform: "signal", AccountID: "signal-primary", BridgeKey: "signal_cli",
 		DisplayName: "Signal", Mode: sqlite.AccountModeLive,
+	},
+	"telegram": {
+		Platform: "telegram", AccountID: bridge.TelegramAccountID, BridgeKey: "telegram",
+		DisplayName: "Telegram", Mode: sqlite.AccountModeLive,
 	},
 	"gchat": {
 		Platform: "gchat", AccountID: "gchat-archive", BridgeKey: "gchat",
@@ -1141,7 +1146,7 @@ func deriveRemoteMessageID(message legacyMessage) string {
 }
 
 func stripPlatformPrefix(value string) string {
-	for _, prefix := range []string{"whatsapp:", "signal:", "gchat:", "imessage:"} {
+	for _, prefix := range []string{"whatsapp:", "signal:", "gchat:", "imessage:", "telegram:"} {
 		if strings.HasPrefix(value, prefix) {
 			return strings.TrimPrefix(value, prefix)
 		}

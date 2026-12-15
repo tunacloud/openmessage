@@ -139,6 +139,8 @@ type App struct {
 	SessionPath         string
 	WhatsAppSessionPath string
 	SignalConfigPath    string
+	TelegramSend        func(ctx context.Context, conversationID, body, replyToID, key, draftID string) (*db.Message, error)
+	TelegramConnected   func() bool
 	// sendTextOverride lets tests substitute the scheduler's send. Nil in prod.
 	sendTextOverride func(conversationID, body, replyToID string) (*db.Message, error)
 	// sendMediaOverride lets tests substitute the scheduler's media send. Nil in prod.

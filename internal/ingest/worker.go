@@ -164,7 +164,7 @@ func NewWorker(config WorkerConfig) (*Worker, error) {
 			return nil, fmt.Errorf("create ingest worker: decoder for codec %q is nil", codec)
 		}
 		switch registration.Platform {
-		case bridge.PlatformGoogle, bridge.PlatformWhatsApp, bridge.PlatformSignal:
+		case bridge.PlatformGoogle, bridge.PlatformWhatsApp, bridge.PlatformSignal, bridge.PlatformTelegram:
 		default:
 			return nil, fmt.Errorf(
 				"create ingest worker: decoder for codec %q has invalid platform %q",
@@ -175,11 +175,11 @@ func NewWorker(config WorkerConfig) (*Worker, error) {
 		if _, exists := decoders[codec]; exists {
 			return nil, fmt.Errorf("create ingest worker: duplicate decoder codec %q", codec)
 		}
-		if registration.History && registration.Platform != bridge.PlatformGoogle {
+		if registration.History && registration.Platform != bridge.PlatformGoogle && registration.Platform != bridge.PlatformTelegram {
 			return nil, fmt.Errorf(
-				"create ingest worker: history codec %q is only supported for %q",
+				"create ingest worker: history codec %q is unsupported for %q",
 				codec,
-				bridge.PlatformGoogle,
+				registration.Platform,
 			)
 		}
 		decoders[codec] = registeredDecoder{
@@ -658,7 +658,10 @@ func (w *Worker) applyEvents(
 		if event.Kind != bridge.EventConversation {
 			continue
 		}
-		if history {
+		// A standalone Telegram dialog snapshot carries the current title,
+		// including for groups whose messages cannot be backfilled.
+		telegramDialog := platform == bridge.PlatformTelegram && len(events) == 1
+		if history && !telegramDialog {
 			created, err := w.applyHistoryConversation(accountID, platform, *event.Conversation, progress)
 			switch {
 			case err == nil:
@@ -693,7 +696,7 @@ func (w *Worker) applyEvents(
 			}
 			continue
 		}
-		refreshed, err := w.refreshConversation(accountID, platform, *event.Conversation, true)
+		refreshed, err := w.refreshConversation(accountID, platform, *event.Conversation, !history)
 		if err != nil {
 			return false, err
 		}
@@ -707,6 +710,17 @@ func (w *Worker) applyEvents(
 	for _, event := range events {
 		if event.Kind != bridge.EventMessage {
 			continue
+		}
+		if platform == bridge.PlatformTelegram && !history {
+			// getDifference may deliver the original message after a local send
+			// or a replay. Telegram has distinct edit and delete updates.
+			exists, err := w.historyMessageExists(ctx, accountID, platform, *event.Message)
+			if err != nil {
+				return false, err
+			}
+			if exists {
+				continue
+			}
 		}
 		var projection sqlite.MessageProjection
 		if history && contradicted[v2keys.NormalizeRemoteConversationID(string(platform), event.Message.RemoteConversationID)] {
@@ -831,18 +845,11 @@ func (w *Worker) applyEvents(
 		if strings.TrimSpace(mutation.RemoteMessageID) == "" {
 			return false, fmt.Errorf("message mutation remote ID is empty")
 		}
-		conversation, remoteConversationID, err := w.existingConversation(
-			accountID,
-			platform,
-			mutation.RemoteConversationID,
-		)
-		conversationID := conversation.ConversationID
+		conversationID, err := w.mutationConversationID(ctx, accountID, platform, mutation)
 		if errors.Is(err, sqlite.ErrNotFound) {
-			// A mutation whose conversation/message was never stored is the same
-			// benign missing-target case handled by ApplyMessageMutation. Use the
-			// canonical would-be PK without creating a conversation row.
-			conversationID = v2keys.DeriveID("conversation", accountID, remoteConversationID)
-		} else if err != nil {
+			continue
+		}
+		if err != nil {
 			return false, err
 		}
 		updated, err := w.messages.ApplyMessageMutation(
@@ -853,6 +860,7 @@ func (w *Worker) applyEvents(
 			mutation.Kind,
 			mutation.Body,
 			inboxID,
+			platform == bridge.PlatformTelegram,
 		)
 		if err != nil {
 			return false, err
@@ -1010,6 +1018,17 @@ func (w *Worker) applyEvents(
 		}
 	}
 	return changed, nil
+}
+
+func (w *Worker) mutationConversationID(ctx context.Context, accountID string, platform bridge.Platform, mutation bridge.MessageMutationEvent) (string, error) {
+	if platform == bridge.PlatformTelegram && mutation.Kind == "delete" && mutation.RemoteConversationID == "" {
+		return w.messages.FindConversationForTelegramCommonMessage(ctx, accountID, mutation.RemoteMessageID)
+	}
+	conversation, remoteID, err := w.existingConversation(accountID, platform, mutation.RemoteConversationID)
+	if errors.Is(err, sqlite.ErrNotFound) {
+		return v2keys.DeriveID("conversation", accountID, remoteID), nil
+	}
+	return conversation.ConversationID, err
 }
 
 func (w *Worker) refreshConversation(
@@ -2263,6 +2282,11 @@ func (w *Worker) advanceReadCursor(
 			conversation.ConversationID,
 			remoteID,
 		)
+		if errors.Is(getErr, sqlite.ErrNotFound) && platform == bridge.PlatformTelegram {
+			// Telegram acknowledges a numeric upper bound, which may name a
+			// media message that this text bridge did not ingest.
+			message, getErr = w.store.TelegramReadTarget(ctx, conversation.ConversationID, remoteID)
+		}
 		if errors.Is(getErr, sqlite.ErrNotFound) {
 			break
 		}
@@ -2271,6 +2295,9 @@ func (w *Worker) advanceReadCursor(
 		}
 		lastReadMessageID = &message.MessageID
 		break
+	}
+	if platform == bridge.PlatformTelegram && lastReadMessageID == nil {
+		return false, nil
 	}
 	readAtMS := event.OccurredAt.UnixMilli()
 	if readAtMS <= 0 {

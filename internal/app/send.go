@@ -1,6 +1,8 @@
 package app
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -8,6 +10,12 @@ import (
 	"go.mau.fi/mautrix-gmessages/pkg/libgm/gmproto"
 
 	"github.com/maxghenis/openmessage/internal/db"
+)
+
+var (
+	ErrTelegramUnavailable     = errors.New("Telegram is disconnected")
+	ErrTelegramSendUnconfirmed = errors.New("Telegram delivery is unconfirmed")
+	ErrTelegramLocalStore      = errors.New("Telegram accepted the message but the inbox could not save it")
 )
 
 var (
@@ -29,6 +37,12 @@ func (a *App) SendTextToConversation(conversationID, body string) (*db.Conversat
 	}
 
 	switch normalizeConversationPlatform(conv.SourcePlatform) {
+	case "telegram":
+		if a.TelegramSend == nil {
+			return conv, nil, ErrTelegramUnavailable
+		}
+		msg, err := a.TelegramSend(context.Background(), conversationID, body, "", "", "")
+		return conv, msg, err
 	case "whatsapp":
 		msg, err := sendWhatsAppConversationText(a, conversationID, body, "")
 		if err != nil {

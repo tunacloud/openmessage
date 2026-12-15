@@ -232,7 +232,7 @@ func daemonSendToConversationHandler(options Options) server.ToolHandlerFunc {
 		if failure != nil {
 			return failure, nil
 		}
-		if status.SendsViaOutbox() {
+		if status.SendsViaOutbox() && (status.V2Primary || !db.IsTelegramConversationID(conversationID)) {
 			return daemonSubmitTextAndWait(ctx, daemon, args, conversationID, message), nil
 		}
 		return daemonLegacySendText(ctx, daemon, args, conversationID, message), nil
@@ -658,6 +658,7 @@ func daemonGetStatusHandler(a *app.App, options Options) server.ToolHandlerFunc 
 		appendPlatform("Google Messages", "google")
 		appendPlatform("WhatsApp", "whatsapp")
 		appendPlatform("Signal", "signal")
+		appendPlatform("Telegram", "telegram")
 		sb.WriteString(smsPathStatusText(raw))
 		if v2Primary, ok := raw["v2_primary"].(bool); ok {
 			fmt.Fprintf(&sb, "App v2 mode: primary=%v send=%v\n", v2Primary, raw["v2_send"])
