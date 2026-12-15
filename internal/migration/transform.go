@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/maxghenis/openmessage/internal/bridge"
+	"github.com/maxghenis/openmessage/internal/db"
 	"github.com/maxghenis/openmessage/internal/storage/blob"
 	"github.com/maxghenis/openmessage/internal/storage/sqlite"
 	"github.com/maxghenis/openmessage/internal/v2keys"
@@ -263,6 +264,9 @@ func Transform(ctx context.Context, options Options) (report Report, returnErr e
 		return report, fmt.Errorf("%w: %v", ErrTransform, err)
 	}
 	if err := writeHistory(ctx, messageRepository, dataset, state, &clockMS, &report); err != nil {
+		return report, fmt.Errorf("%w: %v", ErrTransform, err)
+	}
+	if err := writePollVotes(ctx, target, dataset.pollVotes, state); err != nil {
 		return report, fmt.Errorf("%w: %v", ErrTransform, err)
 	}
 	if err := writeReactions(ctx, reactionRepository, state, &report); err != nil {
@@ -803,6 +807,14 @@ func writeHistory(
 			ReplyToRemoteID: replyTo, LegacySendStatus: legacySendStatus, State: msgState,
 			OccurredAtMS: legacy.TimestampMS,
 		}}
+		if legacy.PollJSON != "" && conversation.Account.Platform == "whatsapp" {
+			var card db.Poll
+			if err := json.Unmarshal([]byte(legacy.PollJSON), &card); err != nil {
+				return fmt.Errorf("message %q poll: %w", legacy.ID, err)
+			}
+			definition := card.Definition()
+			projection.Poll = &definition
+		}
 		if strings.TrimSpace(legacy.MediaID) != "" {
 			attachment, err := packLegacyAttachment(legacy, report)
 			if err != nil {
@@ -832,6 +844,19 @@ func writeHistory(
 		return left.AccountID+left.ConversationID+left.RemoteMessageID <
 			right.AccountID+right.ConversationID+right.RemoteMessageID
 	})
+	return nil
+}
+
+func writePollVotes(ctx context.Context, target *sqlite.Store, votes []legacyPollVote, state *transformState) error {
+	for _, vote := range votes {
+		conversation := state.conversations[vote.RemoteConversationID]
+		if conversation == nil || conversation.Account.Platform != "whatsapp" {
+			continue
+		}
+		if _, err := target.ApplyPollVote(ctx, conversation.Account.AccountID, conversation.V2ID, vote.VoterKey, vote.PollVoteEvent); err != nil {
+			return fmt.Errorf("import WhatsApp vote %q: %w", vote.VoteRemoteMessageID, err)
+		}
+	}
 	return nil
 }
 

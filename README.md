@@ -333,7 +333,7 @@ If you launch OpenMessage from the macOS app, launchd, systemd, or another super
 ## Architecture
 
 - **libgm** handles the Google Messages protocol (pairing, encryption, long-polling)
-- **whatsmeow** handles live WhatsApp pairing, sync, text/media send, receipts, typing, and avatars through a separate local session store. On v2-primary, use **Create poll** in a linked WhatsApp chat to send a text poll. Poll cards show synced vote totals and let you vote, change your choices, or withdraw.
+- **whatsmeow** handles live WhatsApp pairing, sync, text/media send, receipts, typing, and avatars through a separate local session store. Use **Create poll** in a linked WhatsApp chat to send a text poll. Both message stores show synced vote totals and let you vote, change your choices, or withdraw.
 - **signal-cli** powers the local Signal linked-device bridge, message sync, media, and reactions
 - **SQLite** (WAL mode, pure Go) stores messages, conversations, and contacts locally
 - Real-time events from the phone are written to SQLite as they arrive

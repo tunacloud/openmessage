@@ -2,13 +2,17 @@ package whatsapplive
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/maxghenis/openmessage/internal/bridge"
+	"github.com/maxghenis/openmessage/internal/db"
+	"github.com/maxghenis/openmessage/internal/v2keys"
 	"go.mau.fi/whatsmeow"
 	waE2E "go.mau.fi/whatsmeow/proto/waE2E"
+	waWeb "go.mau.fi/whatsmeow/proto/waWeb"
 	watypes "go.mau.fi/whatsmeow/types"
 	waevents "go.mau.fi/whatsmeow/types/events"
 )
@@ -47,9 +51,30 @@ func ExtractPollUpdate(message *waE2E.Message) *waE2E.PollUpdateMessage {
 	return unwrapWhatsAppMessage(message).GetPollUpdateMessage()
 }
 
+// NormalizePollVote validates a decoded wire vote. A present vote with an
+// empty selection represents a withdrawal.
+func NormalizePollVote(conversationID, pollID, voteID string, voter bridge.IdentityRef, vote *waE2E.PollVoteMessage, timestampMS int64) *bridge.PollVoteEvent {
+	pollID = strings.TrimSpace(pollID)
+	voteID = strings.TrimSpace(voteID)
+	if pollID == "" || voteID == "" || pollID == voteID || timestampMS <= 0 || vote == nil ||
+		(!voter.IsSelf && strings.TrimSpace(voter.Raw) == "" && strings.TrimSpace(voter.Canonical) == "") {
+		return nil
+	}
+	for _, hash := range vote.GetSelectedOptions() {
+		if len(hash) != sha256.Size {
+			return nil
+		}
+	}
+	return &bridge.PollVoteEvent{
+		RemoteConversationID: conversationID, PollRemoteMessageID: pollID, VoteRemoteMessageID: voteID,
+		Voter: voter, OptionHashes: vote.GetSelectedOptions(), OccurredAt: time.UnixMilli(timestampMS),
+	}
+}
+
 func (b *Bridge) decryptIncomingPollVote(evt *waevents.Message) *waE2E.PollVoteMessage {
 	message := unwrapWhatsAppMessage(evt.Message)
-	if message.GetPollUpdateMessage() == nil {
+	update := message.GetPollUpdateMessage()
+	if update == nil || update.GetPollCreationMessageKey().GetID() == "" || len(update.GetVote().GetEncIV()) != 12 {
 		return nil
 	}
 	b.mu.RLock()
@@ -70,7 +95,105 @@ func (b *Bridge) decryptIncomingPollVote(evt *waevents.Message) *waE2E.PollVoteM
 	return vote
 }
 
+func (b *Bridge) applyLegacyPollVote(evt *waevents.Message, chatJID watypes.JID, selection *waE2E.PollVoteMessage) error {
+	if selection == nil {
+		return nil
+	}
+	update := ExtractPollUpdate(evt.Message)
+	timestamp := update.GetSenderTimestampMS()
+	if timestamp <= 0 {
+		timestamp = evt.Info.Timestamp.UnixMilli()
+	}
+	vote := NormalizePollVote(waConversationID(chatJID), update.GetPollCreationMessageKey().GetID(), evt.Info.ID,
+		bridge.IdentityRef{Raw: b.canonicalJID(evt.Info.Sender).String(), IsSelf: evt.Info.IsFromMe}, selection, timestamp)
+	return b.storeLegacyPollVote(vote)
+}
+
+func (b *Bridge) applyLegacyHistoryPollVotes(chatJID watypes.JID, pollID string, updates []*waWeb.PollUpdate) {
+	conversationID := waConversationID(chatJID)
+	if chatJID.Server == watypes.GroupServer && b.shouldSuppressLeftGroup(conversationID) {
+		return
+	}
+	var votes []db.WhatsAppPollVote
+	for _, update := range updates {
+		key := update.GetPollUpdateMessageKey()
+		voter, _ := watypes.ParseJID(key.GetParticipant())
+		if voter.IsEmpty() && (chatJID.Server == watypes.DefaultUserServer || chatJID.Server == watypes.HiddenUserServer) {
+			voter = chatJID
+		}
+		timestamp := update.GetSenderTimestampMS()
+		if timestamp <= 0 {
+			timestamp = update.GetServerTimestampMS()
+		}
+		vote := NormalizePollVote(conversationID, pollID, key.GetID(),
+			bridge.IdentityRef{Raw: b.canonicalJID(voter).String(), IsSelf: key.GetFromMe()}, update.GetVote(), timestamp)
+		if normalized, ok := legacyPollVote(vote); ok {
+			votes = append(votes, normalized)
+		}
+	}
+	if err := b.storeLegacyPollVotes(conversationID, pollID, votes); err != nil {
+		b.logger.Warn().Err(err).Str("poll_id", pollID).Msg("Failed to store WhatsApp poll history")
+	}
+}
+
+func legacyPollVote(vote *bridge.PollVoteEvent) (db.WhatsAppPollVote, bool) {
+	if vote == nil {
+		return db.WhatsAppPollVote{}, false
+	}
+	voterKey := bridge.SelfPollVoter
+	if !vote.Voter.IsSelf {
+		identity, err := v2keys.IdentityKey("whatsapp", string(bridge.PlatformWhatsApp), vote.Voter.Raw)
+		if err != nil {
+			return db.WhatsAppPollVote{}, false
+		}
+		voterKey = identity.Kind + ":" + identity.Canonical
+	}
+	return db.WhatsAppPollVote{VoterKey: voterKey, VoteRemoteID: vote.VoteRemoteMessageID, OptionHashes: vote.OptionHashes, OccurredAtMS: vote.OccurredAt.UnixMilli()}, true
+}
+
+func (b *Bridge) storeLegacyPollVote(vote *bridge.PollVoteEvent) error {
+	normalized, ok := legacyPollVote(vote)
+	if !ok {
+		return nil
+	}
+	return b.storeLegacyPollVotes(vote.RemoteConversationID, vote.PollRemoteMessageID, []db.WhatsAppPollVote{normalized})
+}
+
+func (b *Bridge) storeLegacyPollVotes(conversationID, pollID string, votes []db.WhatsAppPollVote) error {
+	if len(votes) == 0 {
+		return nil
+	}
+	changed, err := b.store.ApplyWhatsAppPollVotes(context.Background(), conversationID, pollID, votes)
+	if err == nil && changed && b.callbacks.OnMessagesChange != nil {
+		b.callbacks.OnMessagesChange(conversationID)
+	}
+	return err
+}
+
+// LegacyPollSender wires poll sends to the legacy message store, even when no
+// v2 ingress observer is installed.
+func (b *Bridge) LegacyPollSender() bridge.PollSender {
+	if b == nil || b.store == nil {
+		return nil
+	}
+	return legacyPollSender{bridge: b}
+}
+
+type legacyPollSender struct{ bridge *Bridge }
+
+func (sender legacyPollSender) CreatePoll(ctx context.Context, req bridge.PollCreateRequest) (bridge.SendResult, error) {
+	return sender.bridge.createPoll(ctx, req, true)
+}
+
+func (sender legacyPollSender) VoteInPoll(ctx context.Context, req bridge.PollVoteRequest) (bridge.SendResult, error) {
+	return sender.bridge.voteInPoll(ctx, req, true)
+}
+
 func (b *Bridge) CreatePoll(ctx context.Context, req bridge.PollCreateRequest) (bridge.SendResult, error) {
+	return b.createPoll(ctx, req, false)
+}
+
+func (b *Bridge) createPoll(ctx context.Context, req bridge.PollCreateRequest, legacy bool) (bridge.SendResult, error) {
 	chat, err := pollChat(req.ConversationID)
 	if err != nil {
 		return bridge.SendResult{}, markSendNotDispatched(err, true)
@@ -80,10 +203,14 @@ func (b *Bridge) CreatePoll(ctx context.Context, req bridge.PollCreateRequest) (
 		return bridge.SendResult{}, markSendNotDispatched(err, true)
 	}
 	message := cli.BuildPollCreation(req.Poll.Question, req.Poll.Options, req.Poll.MaxSelections)
-	return b.sendPollMessage(ctx, cli, chat, message, nil)
+	return b.sendPollMessage(ctx, cli, chat, message, nil, legacy)
 }
 
 func (b *Bridge) VoteInPoll(ctx context.Context, req bridge.PollVoteRequest) (bridge.SendResult, error) {
+	return b.voteInPoll(ctx, req, false)
+}
+
+func (b *Bridge) voteInPoll(ctx context.Context, req bridge.PollVoteRequest, legacy bool) (bridge.SendResult, error) {
 	chat, err := pollChat(req.ConversationID)
 	if err != nil {
 		return bridge.SendResult{}, markSendNotDispatched(err, true)
@@ -123,7 +250,7 @@ func (b *Bridge) VoteInPoll(ctx context.Context, req bridge.PollVoteRequest) (br
 	// The transport uses the voter perspective for the poll's MessageKey.
 	// BuildPollVote uses the same key that its decrypter reads on other clients.
 	vote := &waE2E.PollVoteMessage{SelectedOptions: whatsmeow.HashPollOptions(req.OptionNames)}
-	return b.sendPollMessage(ctx, cli, chat, message, vote)
+	return b.sendPollMessage(ctx, cli, chat, message, vote, legacy)
 }
 
 func pollChat(conversationID string) (watypes.JID, error) {
@@ -139,9 +266,9 @@ func pollChat(conversationID string) (watypes.JID, error) {
 	}
 }
 
-func (b *Bridge) sendPollMessage(ctx context.Context, cli *whatsmeow.Client, chat watypes.JID, message *waE2E.Message, vote *waE2E.PollVoteMessage) (bridge.SendResult, error) {
+func (b *Bridge) sendPollMessage(ctx context.Context, cli *whatsmeow.Client, chat watypes.JID, message *waE2E.Message, vote *waE2E.PollVoteMessage, legacy bool) (bridge.SendResult, error) {
 	b.mu.RLock()
-	ready := b.client == cli && b.ingressObservation.durable && b.ingressObservation.callback != nil
+	ready := b.client == cli && (legacy && b.store != nil || !legacy && b.ingressObservation.durable && b.ingressObservation.callback != nil)
 	b.mu.RUnlock()
 	if !ready {
 		return bridge.SendResult{}, markSendNotDispatched(ErrIngressNotObserved, true)
@@ -168,10 +295,18 @@ func (b *Bridge) sendPollMessage(ctx context.Context, cli *whatsmeow.Client, cha
 	// Keep the outgoing poll on the same durable ingest path as phone messages.
 	// A plain vote selection is needed for our echo, even if that echo arrives
 	// after the server accepted the vote under a different sender JID.
-	key, err := b.captureMessageWithPollVote(&waevents.Message{Info: watypes.MessageInfo{
+	event := &waevents.Message{Info: watypes.MessageInfo{
 		ID: id, Timestamp: response.Timestamp,
 		MessageSource: watypes.MessageSource{Chat: chat, Sender: response.Sender, IsFromMe: true, IsGroup: chat.Server == watypes.GroupServer},
-	}, Message: message}, b.normalizeConversationJID(chat), vote)
+	}, Message: message}
+	chatJID := b.normalizeConversationJID(chat)
+	key, err := b.captureMessageWithPollVote(event, chatJID, vote)
+	if legacy {
+		if err != nil {
+			b.logger.Warn().Err(err).Str("msg_id", id).Msg("Failed to mirror WhatsApp poll to v2 ingress")
+		}
+		return result, b.handleLegacyMessageRecovering(event, chatJID, vote)
+	}
 	if key == "" && err == nil {
 		err = ErrIngressNotObserved
 	}

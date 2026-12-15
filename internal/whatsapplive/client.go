@@ -2665,15 +2665,11 @@ func (b *Bridge) wantsIngress() bool {
 	return wanted
 }
 
-// captureMessageIngress returns a non-nil error only when the frame was built
+// captureMessageWithPollVote returns a non-nil error only when the frame was built
 // but not committed and a later delivery can succeed (see ObserveIngress). A
 // frame that cannot be built (a marshal failure or a panic while building it)
 // or that panics the observer would fail the same way again, so it is logged
 // and reported as handled, as before.
-func (b *Bridge) captureMessageIngress(evt *waevents.Message, chatJID watypes.JID) (dedupeKey string, deliveryErr error) {
-	return b.captureMessageWithPollVote(evt, chatJID, nil)
-}
-
 func (b *Bridge) captureMessageWithPollVote(evt *waevents.Message, chatJID watypes.JID, vote *waE2E.PollVoteMessage) (dedupeKey string, deliveryErr error) {
 	// Capture is strictly additive observation: a panic anywhere in the
 	// capture body must not reach the whatsmeow callback or skip the legacy
@@ -2686,9 +2682,6 @@ func (b *Bridge) captureMessageWithPollVote(evt *waevents.Message, chatJID watyp
 	}()
 	if !b.wantsIngress() {
 		return "", nil
-	}
-	if vote == nil {
-		vote = b.decryptIncomingPollVote(evt)
 	}
 	receivedAt := time.Now()
 	protoBytes, err := proto.Marshal(evt.Message)
@@ -3065,7 +3058,8 @@ func (b *Bridge) handleMessage(evt *waevents.Message) bool {
 		return true
 	}
 	chatJID := b.normalizeConversationJID(evt.Info.Chat)
-	dedupeKey, err := b.captureMessageIngress(evt, chatJID)
+	vote := b.decryptIncomingPollVote(evt)
+	dedupeKey, err := b.captureMessageWithPollVote(evt, chatJID, vote)
 	committed := err == nil
 	if !committed {
 		b.logger.Warn().
@@ -3075,7 +3069,15 @@ func (b *Bridge) handleMessage(evt *waevents.Message) bool {
 	}
 	now := time.Now()
 	if b.legacyTakesDelivery(dedupeKey, committed, now) {
-		if err := b.handleLegacyMessageRecovering(evt, chatJID); err == nil && !committed {
+		legacyErr := b.handleLegacyMessageRecovering(evt, chatJID, vote)
+		if legacyErr != nil && (vote != nil || ExtractPoll(evt.Message) != nil) {
+			b.logger.Warn().Err(legacyErr).Str("msg_id", evt.Info.ID).Msg("Failed to project WhatsApp poll in the legacy store")
+			// Without a durable inbox copy, retain the event for redelivery.
+			if dedupeKey == "" {
+				return false
+			}
+		}
+		if legacyErr == nil && !committed {
 			b.legacyTook(dedupeKey, now)
 		}
 	}
@@ -3085,7 +3087,7 @@ func (b *Bridge) handleMessage(evt *waevents.Message) bool {
 // handleLegacyMessageRecovering contains a panic in legacy handling. Left to
 // whatsmeow's dispatcher, a panic would be recovered there as a handled event,
 // and an uncommitted message would be acknowledged without reaching v2.
-func (b *Bridge) handleLegacyMessageRecovering(evt *waevents.Message, chatJID watypes.JID) (err error) {
+func (b *Bridge) handleLegacyMessageRecovering(evt *waevents.Message, chatJID watypes.JID, vote *waE2E.PollVoteMessage) (err error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			b.logger.Error().
@@ -3095,7 +3097,7 @@ func (b *Bridge) handleLegacyMessageRecovering(evt *waevents.Message, chatJID wa
 			err = fmt.Errorf("legacy message handling panicked: %v", recovered)
 		}
 	}()
-	return b.handleLegacyMessage(evt, chatJID)
+	return b.handleLegacyMessageWithOptions(evt, chatJID, vote, false)
 }
 
 // legacyAheadRetention bounds legacyAhead: whatsmeow drops buffered
@@ -3143,25 +3145,14 @@ func (b *Bridge) legacyTook(dedupeKey string, now time.Time) {
 	b.legacyAhead[dedupeKey] = now
 }
 
-func (b *Bridge) handleMessageWithoutIngress(evt *waevents.Message) {
-	if evt == nil || evt.Message == nil {
-		return
-	}
-	chatJID := b.normalizeConversationJID(evt.Info.Chat)
-	_ = b.handleLegacyMessageWithOptions(evt, chatJID, true)
-}
-
-// handleLegacyMessage writes one message event to the legacy store. It returns
-// an error only when the message row could not be stored; events it skips on
-// purpose (reactions, protocol messages, unsupported or empty bodies) return
-// nil.
-func (b *Bridge) handleLegacyMessage(evt *waevents.Message, chatJID watypes.JID) error {
-	return b.handleLegacyMessageWithOptions(evt, chatJID, false)
-}
-
-func (b *Bridge) handleLegacyMessageWithOptions(evt *waevents.Message, chatJID watypes.JID, deferGroupEnrich bool) error {
+// handleLegacyMessageWithOptions projects a message or poll update in the
+// legacy store. Reactions and most protocol events have their own handlers.
+func (b *Bridge) handleLegacyMessageWithOptions(evt *waevents.Message, chatJID watypes.JID, vote *waE2E.PollVoteMessage, deferGroupEnrich bool) error {
 	if evt.Info.IsGroup && b.shouldSuppressLeftGroup(waConversationID(chatJID)) {
 		return nil
+	}
+	if ExtractPollUpdate(evt.Message) != nil {
+		return b.applyLegacyPollVote(evt, chatJID, vote)
 	}
 	if b.handleReactionMessage(evt) {
 		return nil
@@ -3223,9 +3214,15 @@ func (b *Bridge) handleLegacyMessageWithOptions(evt *waevents.Message, chatJID w
 		msg.MimeType = mimeType
 	}
 
-	if err := b.store.UpsertMessage(msg); err != nil {
-		b.logger.Error().Err(err).Str("msg_id", msg.MessageID).Msg("Failed to store WhatsApp message")
-		return err
+	var storeErr error
+	if poll := ExtractPoll(evt.Message); poll != nil {
+		storeErr = b.store.UpsertWhatsAppPoll(context.Background(), msg, *poll)
+	} else {
+		storeErr = b.store.UpsertMessage(msg)
+	}
+	if storeErr != nil {
+		b.logger.Error().Err(storeErr).Str("msg_id", msg.MessageID).Msg("Failed to store WhatsApp message")
+		return storeErr
 	}
 	if msg.MediaID != "" {
 		if placeholder, err := b.store.FindUnresolvedWhatsAppPlaceholderAlias(msg.ConversationID, msg.TimestampMS, msg.Body, msg.SourceID); err != nil {
@@ -3536,7 +3533,14 @@ func (b *Bridge) handleHistorySync(evt *waevents.HistorySync) {
 				b.logger.Debug().Err(err).Msg("Failed to parse WhatsApp history sync message")
 				continue
 			}
-			b.handleMessageWithoutIngress(msgEvt)
+			chatJID := b.normalizeConversationJID(msgEvt.Info.Chat)
+			if err := b.handleLegacyMessageWithOptions(msgEvt, chatJID, b.decryptIncomingPollVote(msgEvt), true); err != nil {
+				b.logger.Warn().Err(err).Str("msg_id", msgEvt.Info.ID).Msg("Failed to store historical WhatsApp message")
+				continue
+			}
+			if updates := webMsg.GetPollUpdates(); len(updates) > 0 && ExtractPoll(msgEvt.Message) != nil {
+				b.applyLegacyHistoryPollVotes(chatJID, msgEvt.Info.ID, updates)
+			}
 			hadParsedMessage = true
 		}
 		if hadParsedMessage {

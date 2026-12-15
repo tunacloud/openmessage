@@ -43,10 +43,11 @@ type V2Options struct {
 }
 
 type v1API struct {
-	legacy  *db.Store
-	logger  zerolog.Logger
-	v2      *V2Options
-	primary bool
+	legacy     *db.Store
+	legacyPoll bridge.PollSender
+	logger     zerolog.Logger
+	v2         *V2Options
+	primary    bool
 	// reactSettle bounds how long POST /api/react waits for a reaction to
 	// settle on a v2-primary daemon.
 	reactSettle time.Duration
@@ -90,8 +91,8 @@ type v1PendingResponse struct {
 	ErrorCode      string                `json:"error_code,omitempty"`
 }
 
-func registerV1Routes(mux *http.ServeMux, legacy *db.Store, logger zerolog.Logger, v2 *V2Options, primary bool) *v1API {
-	api := &v1API{legacy: legacy, logger: logger, v2: v2, primary: primary, reactSettle: reactSettleTimeout}
+func registerV1Routes(mux *http.ServeMux, legacy *db.Store, logger zerolog.Logger, v2 *V2Options, primary bool, legacyPoll bridge.PollSender) *v1API {
+	api := &v1API{legacy: legacy, legacyPoll: legacyPoll, logger: logger, v2: v2, primary: primary, reactSettle: reactSettleTimeout}
 	if v2 != nil && v2.ReactSettleTimeout > 0 {
 		api.reactSettle = v2.ReactSettleTimeout
 	}

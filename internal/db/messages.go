@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -10,7 +11,7 @@ import (
 )
 
 // messageColumns is the canonical column list for SELECT queries on messages.
-const messageColumns = `message_id, conversation_id, sender_name, sender_number, body, timestamp_ms, status, is_from_me, mentions_me, media_id, mime_type, decryption_key, reactions, reply_to_id, source_platform, source_id, transcript, transcribed_at, transcript_model, edited`
+const messageColumns = `message_id, conversation_id, sender_name, sender_number, body, timestamp_ms, status, is_from_me, mentions_me, media_id, mime_type, decryption_key, reactions, reply_to_id, source_platform, source_id, transcript, transcribed_at, transcript_model, edited, poll_json`
 
 var ErrMessageNotFound = errors.New("message not found")
 
@@ -378,7 +379,7 @@ func (s *Store) EditPlatformMessage(params PlatformEditParams) (*Message, error)
 		return nil, params.TargetNotFoundErr
 	}
 	nonEditableStatus := params.NonEditableSendStatus != nil && params.NonEditableSendStatus(target.Status)
-	if !target.IsFromMe || target.MediaID != "" || target.MimeType != "" || nonEditableStatus {
+	if !target.IsFromMe || target.MediaID != "" || target.MimeType != "" || target.Poll != nil || nonEditableStatus {
 		return nil, params.NotEditableErr
 	}
 	remoteID, ok := params.ResolveRemoteID(target)
@@ -1187,10 +1188,21 @@ func (s *Store) IncomingMessageTimestampsBetween(ctx context.Context, platforms 
 
 func scanMessageRow(row interface {
 	Scan(...any) error
-}) (*Message, error) {
+}, prefix ...any) (*Message, error) {
 	m := &Message{}
-	if err := row.Scan(&m.MessageID, &m.ConversationID, &m.SenderName, &m.SenderNumber, &m.Body, &m.TimestampMS, &m.Status, &m.IsFromMe, &m.MentionsMe, &m.MediaID, &m.MimeType, &m.DecryptionKey, &m.Reactions, &m.ReplyToID, &m.SourcePlatform, &m.SourceID, &m.Transcript, &m.TranscribedAtMS, &m.TranscriptModel, &m.Edited); err != nil {
+	var pollJSON string
+	if err := row.Scan(append(prefix,
+		&m.MessageID, &m.ConversationID, &m.SenderName, &m.SenderNumber, &m.Body,
+		&m.TimestampMS, &m.Status, &m.IsFromMe, &m.MentionsMe, &m.MediaID,
+		&m.MimeType, &m.DecryptionKey, &m.Reactions, &m.ReplyToID,
+		&m.SourcePlatform, &m.SourceID, &m.Transcript, &m.TranscribedAtMS, &m.TranscriptModel, &m.Edited, &pollJSON,
+	)...); err != nil {
 		return nil, err
+	}
+	if pollJSON != "" {
+		if err := json.Unmarshal([]byte(pollJSON), &m.Poll); err != nil {
+			return nil, fmt.Errorf("read poll for message %q: %w", m.MessageID, err)
+		}
 	}
 	return m, nil
 }

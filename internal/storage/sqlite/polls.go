@@ -2,7 +2,6 @@ package sqlite
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -11,14 +10,11 @@ import (
 	"github.com/maxghenis/openmessage/internal/bridge"
 )
 
-const SelfPollVoter = "self"
 const HiddenPollVoteStatus = "HIDDEN_WHATSAPP_POLL_VOTE"
 
 type PollSummary struct {
 	bridge.Poll
-	Counts     []int
-	Selected   []bool
-	VoterCount int
+	bridge.PollTally
 }
 
 // recordPoll attaches the definition to the effective message row, whose
@@ -114,7 +110,6 @@ func (s *Store) loadPollSummaries(ctx context.Context, ids []string, summaries m
 		return fmt.Errorf("read WhatsApp polls: %w", err)
 	}
 	defer rows.Close()
-	hashIndexes := make(map[string]map[string]int)
 	for rows.Next() {
 		var id, definition string
 		var voter, selection sql.NullString
@@ -127,15 +122,8 @@ func (s *Store) loadPollSummaries(ctx context.Context, ids []string, summaries m
 			if err := json.Unmarshal([]byte(definition), &summary.Poll); err != nil {
 				return err
 			}
-			summary.Counts = make([]int, len(summary.Options))
-			summary.Selected = make([]bool, len(summary.Options))
+			summary.PollTally = bridge.NewPollTally(summary.Options)
 			summaries[id] = summary
-			indexes := make(map[string]int, len(summary.Options))
-			for i, option := range summary.Options {
-				hash := sha256.Sum256([]byte(option))
-				indexes[string(hash[:])] = i
-			}
-			hashIndexes[id] = indexes
 		}
 		if !voter.Valid {
 			continue
@@ -144,19 +132,7 @@ func (s *Store) loadPollSummaries(ctx context.Context, ids []string, summaries m
 		if err := json.Unmarshal([]byte(selection.String), &hashes); err != nil {
 			return err
 		}
-		seen := make(map[int]bool, len(hashes))
-		for _, hash := range hashes {
-			if index, ok := hashIndexes[id][string(hash)]; ok && !seen[index] {
-				seen[index] = true
-				summary.Counts[index]++
-				if voter.String == SelfPollVoter {
-					summary.Selected[index] = true
-				}
-			}
-		}
-		if len(seen) > 0 {
-			summary.VoterCount++
-		}
+		summary.AddVote(hashes, voter.String == bridge.SelfPollVoter)
 	}
 	return rows.Err()
 }

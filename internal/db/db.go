@@ -570,8 +570,25 @@ func (s *Store) migrate() error {
 		decryption_key TEXT NOT NULL DEFAULT '',
 		reactions TEXT NOT NULL DEFAULT '',
 		reply_to_id TEXT NOT NULL DEFAULT '',
-		edited INTEGER NOT NULL DEFAULT 0
+		edited INTEGER NOT NULL DEFAULT 0,
+		poll_json TEXT NOT NULL DEFAULT ''
 	);
+
+	CREATE TABLE IF NOT EXISTS whatsapp_poll_votes (
+		conversation_id TEXT NOT NULL,
+		poll_message_id TEXT NOT NULL,
+		voter_key TEXT NOT NULL,
+		vote_remote_id TEXT NOT NULL,
+		selected_json TEXT NOT NULL CHECK (json_valid(selected_json)),
+		occurred_at_ms INTEGER NOT NULL CHECK (occurred_at_ms > 0),
+		PRIMARY KEY (conversation_id, poll_message_id, voter_key)
+	);
+
+	CREATE TRIGGER IF NOT EXISTS whatsapp_poll_votes_delete_chat
+	AFTER DELETE ON conversations
+	BEGIN
+		DELETE FROM whatsapp_poll_votes WHERE conversation_id = OLD.conversation_id;
+	END;
 
 	CREATE TABLE IF NOT EXISTS db_sequences (
 		name TEXT PRIMARY KEY,
@@ -669,6 +686,7 @@ func (s *Store) migrate() error {
 		"ALTER TABLE messages ADD COLUMN transcribed_at INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE messages ADD COLUMN transcript_model TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE messages ADD COLUMN edited INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE messages ADD COLUMN poll_json TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE conversations ADD COLUMN source_platform TEXT NOT NULL DEFAULT 'sms'",
 		"ALTER TABLE conversations ADD COLUMN display_protocol TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE conversations ADD COLUMN notification_mode TEXT NOT NULL DEFAULT 'all'",

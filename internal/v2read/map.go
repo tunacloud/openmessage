@@ -205,14 +205,7 @@ func (s *Source) mapMessages(
 			return nil, err
 		}
 		if poll := polls[message.MessageID]; poll != nil {
-			dto.Poll = &db.Poll{
-				Question: poll.Question, MaxSelections: poll.MaxSelections, VoterCount: poll.VoterCount,
-				ClosesAtMS: poll.ClosesAtMS, ReadOnly: poll.ReadOnly,
-				Options: make([]db.PollOption, len(poll.Options)),
-			}
-			for i, label := range poll.Options {
-				dto.Poll.Options[i] = db.PollOption{Label: label, Votes: poll.Counts[i], Selected: poll.Selected[i]}
-			}
+			dto.Poll = db.PollView(poll.Poll, poll.PollTally)
 		}
 		mapped = append(mapped, dto)
 	}
