@@ -2711,6 +2711,9 @@ func TestCachedContactAvatarRoute(t *testing.T) {
 	if got := resp.Header.Get("ETag"); got != `"hash-1"` {
 		t.Fatalf("etag = %q, want hash-1", got)
 	}
+	if got := resp.Header.Get("Cache-Control"); got != "private, no-cache" {
+		t.Fatalf("cache-control = %q, want private, no-cache", got)
+	}
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		t.Fatal(err)
@@ -2731,6 +2734,16 @@ func TestCachedContactAvatarRoute(t *testing.T) {
 	defer resp2.Body.Close()
 	if resp2.StatusCode != http.StatusNotModified {
 		t.Fatalf("got status %d, want 304", resp2.StatusCode)
+	}
+
+	req.URL.RawQuery = "source=sms&participant_id=participant-1&phone=32665"
+	unmatched, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unmatched.Body.Close()
+	if unmatched.StatusCode != http.StatusNotFound {
+		t.Fatalf("revalidating the alert avatar returned %d, want 404", unmatched.StatusCode)
 	}
 }
 

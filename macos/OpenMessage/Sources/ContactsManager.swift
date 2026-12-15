@@ -30,24 +30,21 @@ final class ContactsManager: NSObject, ObservableObject {
     }
 
     func avatarDataURL(name: String, numbers: [String]) async -> String? {
+        let phoneKeys = numbers.compactMap(Self.normalizedAvatarPhone)
+        let nameKey = numbers.isEmpty ? normalizedLookupName(name) : ""
+        guard !phoneKeys.isEmpty || !nameKey.isEmpty else {
+            return nil
+        }
         guard await ensureAccess() else {
             return nil
         }
         loadCacheIfNeeded()
-        for number in numbers {
-            for candidate in normalizedPhoneCandidates(number) {
-                if let avatarID = phoneIndex[candidate], let avatar = avatarIndex[avatarID] {
-                    return avatar
-                }
+        for key in phoneKeys {
+            if let avatarID = phoneIndex[key], let avatar = avatarIndex[avatarID] {
+                return avatar
             }
         }
-        let normalizedName = normalizedLookupName(name)
-        if !normalizedName.isEmpty,
-           let avatarID = nameIndex[normalizedName],
-           let avatar = avatarIndex[avatarID] {
-            return avatar
-        }
-        return nil
+        return nameIndex[nameKey].flatMap { avatarIndex[$0] }
     }
 
     @objc
@@ -112,11 +109,19 @@ final class ContactsManager: NSObject, ObservableObject {
         request.sortOrder = .userDefault
 
         var phoneLookup: [String: String] = [:]
+        var sharedNumbers: Set<String> = []
         var nameLookup: [String: String] = [:]
         var avatarLookup: [String: String] = [:]
 
         do {
             try store.enumerateContacts(with: request) { contact, _ in
+                let avatarID = contact.identifier
+                for phoneNumber in contact.phoneNumbers {
+                    guard let key = Self.normalizedAvatarPhone(phoneNumber.value.stringValue) else { continue }
+                    if let previousID = phoneLookup.updateValue(avatarID, forKey: key), previousID != avatarID {
+                        sharedNumbers.insert(key)
+                    }
+                }
                 guard
                     contact.imageDataAvailable,
                     let data = contact.thumbnailImageData,
@@ -125,14 +130,8 @@ final class ContactsManager: NSObject, ObservableObject {
                     return
                 }
 
-                let avatarID = contact.identifier
                 let dataURL = avatarLookup[avatarID] ?? Self.makeDataURL(for: data)
                 avatarLookup[avatarID] = dataURL
-                for phoneNumber in contact.phoneNumbers {
-                    for candidate in self.normalizedPhoneCandidates(phoneNumber.value.stringValue) {
-                        phoneLookup[candidate] = phoneLookup[candidate] ?? avatarID
-                    }
-                }
 
                 let candidateNames = [
                     CNContactFormatter.string(from: contact, style: .fullName) ?? "",
@@ -144,6 +143,9 @@ final class ContactsManager: NSObject, ObservableObject {
                     if normalizedName.isEmpty { continue }
                     nameLookup[normalizedName] = nameLookup[normalizedName] ?? avatarID
                 }
+            }
+            for key in sharedNumbers {
+                phoneLookup.removeValue(forKey: key)
             }
             phoneIndex = phoneLookup
             nameIndex = nameLookup
@@ -157,18 +159,26 @@ final class ContactsManager: NSObject, ObservableObject {
         }
     }
 
-    private func normalizedPhoneCandidates(_ raw: String) -> Set<String> {
-        let digits = raw.filter(\.isNumber)
-        guard !digits.isEmpty else { return [] }
-
-        var candidates: Set<String> = [digits]
-        if digits.count > 10 {
-            candidates.insert(String(digits.suffix(10)))
+    nonisolated static func normalizedAvatarPhone(_ raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let international = trimmed.hasPrefix("+")
+        let number = international ? trimmed.dropFirst() : trimmed[...]
+        var digits = ""
+        for character in number {
+            if character.isASCII && character.isNumber {
+                digits.append(character)
+            } else if !character.isWhitespace && !"-().".contains(character) {
+                return nil
+            }
         }
-        if digits.count == 11, digits.hasPrefix("1") {
-            candidates.insert(String(digits.dropFirst()))
+        guard (7...15).contains(digits.count) else { return nil }
+        if international || (digits.count == 11 && digits.hasPrefix("1")) {
+            return "+" + digits
         }
-        return candidates
+        if digits.count == 10 {
+            return "+1" + digits
+        }
+        return digits
     }
 
     private func normalizedLookupName(_ raw: String) -> String {

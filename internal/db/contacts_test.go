@@ -191,6 +191,35 @@ func TestContactAvatarCacheLookup(t *testing.T) {
 	}
 }
 
+func TestContactAvatarRequiresMatchingSenderAddress(t *testing.T) {
+	store := newTestStore(t)
+	const now = int64(1700000000000)
+	friend := ContactAvatarCandidate{
+		SourcePlatform: "sms",
+		ParticipantID:  "shared-participant",
+		ContactID:      "shared-contact",
+		PhoneNumber:    "+14155550105",
+	}
+	if err := store.UpsertContactAvatar(friend, []byte("friend photo"), "image/png", "friend", now); err != nil {
+		t.Fatal(err)
+	}
+	for _, phone := range []string{"32665", "PagerDuty", "PagerDuty14155550105", "+442055550105"} {
+		t.Run(phone, func(t *testing.T) {
+			got, err := store.GetContactAvatar("sms", friend.ParticipantID, friend.ContactID, phone)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != nil {
+				t.Fatalf("sender %q resolved to %q", phone, got.AvatarID)
+			}
+		})
+	}
+	got, err := store.GetContactAvatar("sms", friend.ParticipantID, friend.ContactID, "(415) 555-0105")
+	if err != nil || got == nil || got.ImageHash != "friend" {
+		t.Fatalf("matching sender returned %#v, %v", got, err)
+	}
+}
+
 func TestContactAvatarContactOnlyThenParticipantContactDoesNotConflict(t *testing.T) {
 	store := newTestStore(t)
 	now := int64(1700000000000)
