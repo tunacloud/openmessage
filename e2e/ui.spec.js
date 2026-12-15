@@ -2814,6 +2814,53 @@ test('hydrates cached Google contact photos into avatars', async ({ page, reques
   await expect(page.locator('#conversation-list .convo-item').filter({ hasText: 'Sarah Chen' }).first().locator('.convo-avatar img')).toHaveAttribute('alt', 'Sarah Chen photo');
 });
 
+test('keeps the default avatar for a PagerDuty short code with stale contact IDs', async ({ page, request }) => {
+  const friendNumber = '+16475550142';
+  const image = 'R0lGODlhAQABAAAAACwAAAAAAQABAAA=';
+  const response = await request.post('/_e2e/avatar', {
+    data: {
+      source_platform: 'sms',
+      participant_id: 'alert-stale-participant',
+      contact_id: 'alert-stale-contact',
+      phone_number: friendNumber,
+      image_base64: image,
+      image_hash: 'alert-test-friend',
+      mime_type: 'image/gif',
+    },
+  });
+  expect(response.ok()).toBe(true);
+
+  await page.addInitScript(({ image, friendNumber }) => {
+    window.OpenMessageNativeContacts = {
+      isNative: true,
+      async getAvatar(name, numbers) {
+        return { data_url: name === 'PagerDuty' || numbers.includes(friendNumber) ? `data:image/gif;base64,${image}` : null };
+      },
+    };
+  }, { image, friendNumber });
+  await page.route('**/api/conversations?limit=200', async route => {
+    const response = await route.fetch();
+    const rows = await response.json();
+    const alert = rows.find(row => row.Name === 'Sarah Chen');
+    alert.Name = 'PagerDuty';
+    alert.Participants = JSON.stringify([
+      { number: friendNumber, is_me: true },
+      { number: '32665', id: 'alert-stale-participant', contact_id: 'alert-stale-contact' },
+    ]);
+    await route.fulfill({ response, json: rows });
+  });
+  await page.reload();
+  await openConversation(page, 'PagerDuty');
+
+  const headerAvatar = page.locator('#chat-header-avatar');
+  const rowAvatar = page.locator('#conversation-list .convo-item').filter({ hasText: 'PagerDuty' }).locator('.convo-avatar');
+  for (const avatar of [headerAvatar, rowAvatar]) {
+    await expect(avatar).toHaveAttribute('data-avatar-hydrated', 'true');
+    await expect(avatar.locator('.avatar-face')).toHaveText('P');
+    await expect(avatar.locator('img')).toHaveCount(0);
+  }
+});
+
 test('switches routes from the thread header tabs while keeping the sidebar person-first', async ({ page }) => {
   const jordanRows = page.locator('#conversation-list > .convo-item').filter({
     has: page.locator('.convo-name').getByText('Jordan Rivera', { exact: true }),

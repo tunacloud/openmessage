@@ -7505,36 +7505,19 @@ body::after {
       : null;
   }
 
-  function uniqueAvatarNumbers(values) {
-    const seen = new Set();
-    const result = [];
-    (values || []).forEach((value) => {
-      const raw = String(value || '').trim();
-      const key = normalizeParticipantIdentifier(raw);
-      if (!raw || !key || seen.has(key)) return;
-      seen.add(key);
-      result.push(raw);
-    });
-    return result;
-  }
-
   function avatarLookupKey(name, numbers = []) {
-    const normalizedNumbers = uniqueAvatarNumbers(numbers)
-      .map(normalizeParticipantIdentifier)
-      .filter(Boolean)
-      .sort()
-      .join('|');
-    const normalizedName = normalizePersonKey(name);
-    if (!normalizedName && !normalizedNumbers) return '';
-    return `${normalizedName}::${normalizedNumbers}`;
+    const lookupNumbers = uniqueStringValues(numbers);
+    const lookupName = String(name || '').trim();
+    if (!lookupName && !lookupNumbers.length) return '';
+    return JSON.stringify([lookupName, lookupNumbers]);
   }
 
   function conversationAvatarNumbers(convo) {
     if (!convo) return [];
     const participants = conversationParticipants(convo);
     const others = participants.filter(p => !(p && (p.is_me || p.isMe)));
-    const source = others.length ? others : participants;
-    return uniqueAvatarNumbers(source.flatMap(p => [p && p.number, p && p.phone]));
+    const source = others.length || sourcePlatformOf(convo) === 'sms' ? others : participants;
+    return uniqueStringValues(source.flatMap(p => [p && p.number, p && p.phone]));
   }
 
   function uniqueStringValues(values) {
@@ -7555,11 +7538,10 @@ body::after {
     }
     const participants = conversationParticipants(convo);
     const others = participants.filter(p => !(p && (p.is_me || p.isMe)));
-    const source = others.length ? others : participants;
     return {
       source: 'sms',
-      participantIDs: uniqueStringValues(source.map(p => p && (p.id || p.participant_id || p.participantId))),
-      contactIDs: uniqueStringValues(source.map(p => p && (p.contact_id || p.contactId))),
+      participantIDs: uniqueStringValues(others.map(p => p && (p.id || p.participant_id || p.participantId))),
+      contactIDs: uniqueStringValues(others.map(p => p && (p.contact_id || p.contactId))),
     };
   }
 
@@ -7567,11 +7549,11 @@ body::after {
     if (!message || !activeConversation || sourcePlatformOf(activeConversation) !== 'sms') {
       return { source: '', participantIDs: [], contactIDs: [] };
     }
-    const senderKey = normalizeParticipantIdentifier(message.SenderNumber || message.sender_number || '');
+    const senderKey = String(message.SenderNumber || message.sender_number || '').trim();
     if (!senderKey) return { source: 'sms', participantIDs: [], contactIDs: [] };
     const participant = conversationParticipants(activeConversation).find((p) => {
       if (!p || p.is_me || p.isMe) return false;
-      return normalizeParticipantIdentifier(p.number || p.phone || '') === senderKey;
+      return String(p.number || p.phone || '').trim() === senderKey;
     }) || {};
     return {
       source: 'sms',
@@ -7581,7 +7563,7 @@ body::after {
   }
 
   function clusterAvatarNumbers(convos) {
-    return uniqueAvatarNumbers((convos || []).flatMap(conversationAvatarNumbers));
+    return uniqueStringValues((convos || []).flatMap(conversationAvatarNumbers));
   }
 
   function avatarPlatformsForConversation(convo) {
@@ -7607,8 +7589,8 @@ body::after {
       if (gCached) return gCached;
       if (gCached === undefined) return null;
     }
-    const lookupNumbers = uniqueAvatarNumbers(numbers);
-    const nKey = avatarLookupKey(name, lookupNumbers);
+    const lookupNumbers = uniqueStringValues(numbers);
+    const nKey = avatarLookupKey(googleRefs.source === 'sms' ? '' : name, lookupNumbers);
     if (nKey) {
       const nCached = cacheGetFresh(nativeAvatarCache, nKey);
       if (nCached) return nCached;
@@ -7617,7 +7599,7 @@ body::after {
   }
 
   function avatarHTML({ name = '', numbers = [], whatsAppConversationID = '', avatarSource = '', participantIDs = [], contactIDs = [], platforms = [], className = '', style = '', text = initials(name) || '?' } = {}) {
-    const lookupNumbers = uniqueAvatarNumbers(numbers);
+    const lookupNumbers = uniqueStringValues(numbers);
     const lookupKey = avatarLookupKey(name, lookupNumbers);
     const normalizedParticipantIDs = uniqueStringValues(participantIDs);
     const normalizedContactIDs = uniqueStringValues(contactIDs);
@@ -7634,9 +7616,9 @@ body::after {
     if (lookupKey) {
       dataAttrs.push(`data-avatar-key="${escapeHtml(lookupKey)}"`);
       dataAttrs.push(`data-avatar-name="${escapeHtml(name || '')}"`);
-      dataAttrs.push(`data-avatar-numbers="${escapeHtml(lookupNumbers.join('|'))}"`);
+      dataAttrs.push(`data-avatar-numbers="${escapeHtml(JSON.stringify(lookupNumbers))}"`);
     }
-    if (avatarSource && (normalizedParticipantIDs.length || normalizedContactIDs.length || lookupNumbers.length)) {
+    if (avatarSource) {
       dataAttrs.push(`data-avatar-source="${escapeHtml(avatarSource)}"`);
       dataAttrs.push(`data-avatar-participant-ids="${escapeHtml(normalizedParticipantIDs.join('|'))}"`);
       dataAttrs.push(`data-avatar-contact-ids="${escapeHtml(normalizedContactIDs.join('|'))}"`);
@@ -7653,7 +7635,7 @@ body::after {
 
   function setAvatarDataAttributes(el, name, numbers, whatsAppConversationID = '', avatarSource = '', participantIDs = [], contactIDs = []) {
     const prevIdentity = avatarHydrationIdentity(el);
-    const lookupNumbers = uniqueAvatarNumbers(numbers);
+    const lookupNumbers = uniqueStringValues(numbers);
     const lookupKey = avatarLookupKey(name, lookupNumbers);
     const normalizedParticipantIDs = uniqueStringValues(participantIDs);
     const normalizedContactIDs = uniqueStringValues(contactIDs);
@@ -7662,7 +7644,7 @@ body::after {
     } else {
       delete el.dataset.avatarWaConversationId;
     }
-    if (avatarSource && (normalizedParticipantIDs.length || normalizedContactIDs.length || lookupNumbers.length)) {
+    if (avatarSource) {
       el.dataset.avatarSource = avatarSource;
       el.dataset.avatarParticipantIds = normalizedParticipantIDs.join('|');
       el.dataset.avatarContactIds = normalizedContactIDs.join('|');
@@ -7683,15 +7665,10 @@ body::after {
       }
       return;
     }
-    if (lookupKey) {
-      el.dataset.avatarKey = lookupKey;
-      el.dataset.avatarName = name || '';
-      el.dataset.avatarNumbers = lookupNumbers.join('|');
-    } else {
-      delete el.dataset.avatarKey;
-      el.dataset.avatarName = name || '';
-      el.dataset.avatarNumbers = lookupNumbers.join('|');
-    }
+    if (lookupKey) el.dataset.avatarKey = lookupKey;
+    else delete el.dataset.avatarKey;
+    el.dataset.avatarName = name || '';
+    el.dataset.avatarNumbers = JSON.stringify(lookupNumbers);
     delete el.dataset.avatarHydrated;
     if (avatarHydrationIdentity(el) !== prevIdentity) {
       delete el.dataset.avatarRetryAt;
@@ -7724,7 +7701,7 @@ body::after {
   async function fetchNativeAvatar(name, numbers = []) {
     const bridge = nativeContactsBridge();
     if (!bridge) return null;
-    const lookupNumbers = uniqueAvatarNumbers(numbers);
+    const lookupNumbers = uniqueStringValues(numbers);
     const lookupKey = avatarLookupKey(name, lookupNumbers);
     if (!lookupKey) return null;
     const cachedAvatar = cacheGetFresh(nativeAvatarCache, lookupKey);
@@ -7801,11 +7778,11 @@ body::after {
 
   function googleAvatarLookupKey({ source = '', participantIDs = [], contactIDs = [], numbers = [] } = {}) {
     const sourceKey = String(source || '').trim().toLowerCase();
-    const participants = uniqueStringValues(participantIDs).join('|');
-    const contacts = uniqueStringValues(contactIDs).join('|');
-    const phones = uniqueAvatarNumbers(numbers).map(normalizeParticipantIdentifier).sort().join('|');
-    if (!sourceKey || (!participants && !contacts && !phones)) return '';
-    return `${sourceKey}::${participants}::${contacts}::${phones}`;
+    const participantID = uniqueStringValues(participantIDs)[0] || '';
+    const contactID = uniqueStringValues(contactIDs)[0] || '';
+    const phone = uniqueStringValues(numbers)[0] || '';
+    if (!sourceKey || (!participantID && !contactID && !phone)) return '';
+    return JSON.stringify([sourceKey, participantID, contactID, phone]);
   }
 
   async function fetchGoogleCachedAvatar({ source = '', participantIDs = [], contactIDs = [], numbers = [] } = {}) {
@@ -7822,11 +7799,11 @@ body::after {
     params.set('source', source);
     const participantID = uniqueStringValues(participantIDs)[0] || '';
     const contactID = uniqueStringValues(contactIDs)[0] || '';
-    const phone = uniqueAvatarNumbers(numbers)[0] || '';
+    const phone = uniqueStringValues(numbers)[0] || '';
     if (participantID) params.set('participant_id', participantID);
     if (contactID) params.set('contact_id', contactID);
     if (phone) params.set('phone', phone);
-    const request = fetch(`${API}/api/avatar?${params.toString()}`)
+    const request = fetch(`${API}/api/avatar?${params.toString()}`, { cache: 'no-cache' })
       .then(async (resp) => {
         if (resp.status === 404) {
           googleAvatarTransientErrors.delete(lookupKey);
@@ -7865,7 +7842,7 @@ body::after {
     if (whatsAppAvatar) return whatsAppAvatar;
     const googleAvatar = await fetchGoogleCachedAvatar({ ...googleRefs, numbers });
     if (googleAvatar) return googleAvatar;
-    return fetchNativeAvatar(name, numbers);
+    return fetchNativeAvatar(googleRefs.source === 'sms' ? '' : name, numbers);
   }
 
   function avatarHadTransientError(name, numbers = [], whatsAppConversationID = '', googleRefs = {}) {
@@ -7873,7 +7850,7 @@ body::after {
     if (normalizedWAID && whatsAppAvatarTransientErrors.has(normalizedWAID)) return true;
     const gKey = googleAvatarLookupKey({ ...googleRefs, numbers });
     if (gKey && googleAvatarTransientErrors.has(gKey)) return true;
-    const nKey = avatarLookupKey(name, uniqueAvatarNumbers(numbers));
+    const nKey = avatarLookupKey(googleRefs.source === 'sms' ? '' : name, numbers);
     return !!(nKey && nativeAvatarTransientErrors.has(nKey));
   }
 
@@ -7903,7 +7880,7 @@ body::after {
       if (retryAt > now) return;
       el.dataset.avatarHydrated = 'pending';
       const name = el.dataset.avatarName || '';
-      const numbers = (el.dataset.avatarNumbers || '').split('|').filter(Boolean);
+      const numbers = JSON.parse(el.dataset.avatarNumbers || '[]');
       const whatsAppConversationID = el.dataset.avatarWaConversationId || '';
       const googleRefs = {
         source: el.dataset.avatarSource || '',
@@ -9696,7 +9673,7 @@ body::after {
       props.avatarSource || '',
       (props.participantIDs || []).join('|'),
       (props.contactIDs || []).join('|'),
-      uniqueAvatarNumbers(props.numbers || []).join('|'),
+      JSON.stringify(uniqueStringValues(props.numbers)),
       props.whatsAppConversationID || '',
       (props.platforms || []).join(','),
     ].join('::');
@@ -13286,7 +13263,7 @@ body::after {
     const senderAvatarProps = showGroupRow
       ? {
           name: message.SenderName,
-          numbers: uniqueAvatarNumbers([message.SenderNumber]),
+          numbers: uniqueStringValues([message.SenderNumber]),
           whatsAppConversationID: senderAvatarWhatsAppConversationID(message),
           avatarSource: senderAvatarRefsObj.source,
           participantIDs: senderAvatarRefsObj.participantIDs,

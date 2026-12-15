@@ -1762,6 +1762,8 @@ func APIHandlerWithOptions(store *db.Store, cli *client.Client, logger zerolog.L
 			return
 		}
 		etag := `"` + avatar.ImageHash + `"`
+		w.Header().Set("Cache-Control", "private, no-cache")
+		w.Header().Set("ETag", etag)
 		if r.Header.Get("If-None-Match") == etag {
 			w.WriteHeader(http.StatusNotModified)
 			return
@@ -1771,8 +1773,6 @@ func APIHandlerWithOptions(store *db.Store, cli *client.Client, logger zerolog.L
 			mimeType = http.DetectContentType(avatar.ImageData)
 		}
 		w.Header().Set("Content-Type", mimeType)
-		w.Header().Set("Cache-Control", "private, max-age=86400")
-		w.Header().Set("ETag", etag)
 		w.Write(avatar.ImageData)
 	})
 
