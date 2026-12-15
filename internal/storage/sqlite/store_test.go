@@ -92,6 +92,8 @@ func TestOpenInitializesBlankDatabase(t *testing.T) {
 		"read_cursors",
 		"schema_migrations",
 		"store_metadata",
+		"whatsapp_poll_votes",
+		"whatsapp_polls",
 	}
 	if !slices.Equal(tables, wantTables) {
 		t.Fatalf("user tables = %v, want %v", tables, wantTables)

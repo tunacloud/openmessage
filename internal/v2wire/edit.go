@@ -150,6 +150,15 @@ func EditMessageV2(
 	if target.Direction != sqlite.MessageDirectionOutgoing || target.State == sqlite.MessageStateDeleted {
 		return EditResult{}, fmt.Errorf("%w: only active outgoing messages can be edited", ErrEditNotEditable)
 	}
+	if account.BridgeKey == "whatsmeow" {
+		polls, err := deps.V2.PollsForMessages(ctx, []string{target.MessageID})
+		if err != nil {
+			return EditResult{}, fmt.Errorf("inspect poll for edit target %q: %w", messageID, err)
+		}
+		if polls[target.MessageID] != nil {
+			return EditResult{}, fmt.Errorf("%w: poll questions require WhatsApp", ErrEditNotEditable)
+		}
+	}
 	if target.SenderIdentityID != nil && strings.TrimSpace(*target.SenderIdentityID) != "" {
 		sender, err := deps.V2.GetIdentity(*target.SenderIdentityID)
 		if err != nil {

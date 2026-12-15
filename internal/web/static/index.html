@@ -6420,6 +6420,38 @@ body::after {
   }
 }
 
+.poll-create-button[hidden] { display: none; }
+.message-poll { min-width: min(240px, 100%); }
+.message-poll fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.message-poll legend { padding: 0; font-weight: 650; overflow-wrap: anywhere; }
+.poll-details { margin: 4px 0 9px; font-size: 12px; color: var(--text-secondary); }
+.poll-option {
+  display: flex; align-items: center; gap: 8px; padding: 7px 8px; margin-top: 5px;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--bg-elevated);
+  color: var(--text-primary); overflow-wrap: anywhere;
+}
+.poll-option:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.poll-option input { flex: none; margin: 0; accent-color: var(--accent); }
+.poll-option-count { margin-inline-start: auto; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+.poll-actions { display: flex; gap: 6px; margin-top: 9px; justify-content: flex-end; }
+.poll-status { min-height: 0; margin: 5px 0 0; font-size: 12px; color: var(--text-secondary); }
+.poll-status:empty { display: none; }
+.poll-composer {
+  box-sizing: border-box; width: min(420px, calc(100vw - 32px)); max-height: min(620px, calc(100dvh - 32px));
+  overflow: auto; padding: 20px; border: 1px solid var(--border); border-radius: 14px;
+  background: var(--bg-elevated); color: var(--text-primary); box-shadow: 0 12px 45px #0004;
+}
+.poll-composer::backdrop { background: #0006; }
+.poll-composer h2 { margin: 0 0 16px; font-size: 18px; }
+.poll-composer form, .poll-create-options { display: grid; gap: 10px; }
+.poll-create-option { display: flex; align-items: center; gap: 6px; }
+.poll-composer input[type="text"] {
+  box-sizing: border-box; width: 100%; min-width: 0; padding: 8px; border: 1px solid var(--border);
+  border-radius: 7px; background: var(--bg-surface); color: var(--text-primary); font: inherit;
+}
+.poll-composer label > input[type="text"] { margin-top: 4px; }
+.poll-composer .poll-add-option { justify-self: start; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
@@ -6781,6 +6813,9 @@ body::after {
         <button class="attach-btn" id="attach-btn" title="Attach media" aria-label="Attach media">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
         </button>
+        <button class="attach-btn poll-create-button" id="poll-create-button" type="button" title="Create poll" aria-label="Create poll" aria-haspopup="dialog" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v16h16M8 15v-3m4 3V7m4 8v-5"/></svg>
+        </button>
         <button class="gif-compose-btn" id="compose-gif-btn" type="button" title="Search GIFs" aria-label="Search GIFs" aria-expanded="false" aria-controls="compose-gif-panel">GIF</button>
         <button class="emoji-compose-btn" id="compose-emoji-btn" type="button" title="Insert emoji" aria-label="Insert emoji" aria-expanded="false" aria-controls="compose-emoji-panel">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>
@@ -6804,6 +6839,20 @@ body::after {
 </div>
 
 <div class="context-menu" id="context-menu" hidden></div>
+<dialog class="poll-composer" id="poll-composer" aria-labelledby="poll-composer-title">
+  <h2 id="poll-composer-title">Create poll</h2>
+  <form id="poll-create-form">
+    <label>Question <input name="question" type="text" maxlength="255" required autofocus></label>
+    <div class="poll-create-options" id="poll-create-options" role="group" aria-label="Answer options"></div>
+    <button type="button" class="cd-btn poll-add-option" id="poll-add-option">Add option</button>
+    <label><input name="allow_multiple" type="checkbox"> Allow multiple answers</label>
+    <p class="poll-status" id="poll-create-status" role="status"></p>
+    <div class="poll-actions">
+      <button class="cd-btn" id="poll-create-cancel" type="button">Cancel</button>
+      <button class="cd-btn primary" id="poll-create-submit" type="submit">Send poll</button>
+    </div>
+  </form>
+</dialog>
 <div class="forward-overlay" id="forward-overlay" hidden>
   <div class="forward-panel" role="dialog" aria-modal="true" aria-labelledby="forward-title">
     <div class="forward-header">
@@ -6996,6 +7045,7 @@ body::after {
   let appStatus = { connected: false, google: {}, whatsapp: {}, signal: {}, backfill: {}, identity_name: '' };
   const state = {
     v2Primary: null,
+    whatsAppPolls: false,
     whatsappGifSend: true,
     whatsappAnimatedWebP: false,
     editCapabilities: { google: false, whatsapp: true, signal: true },
@@ -7129,6 +7179,17 @@ body::after {
   const $scheduleCustomCancel = document.getElementById('schedule-custom-cancel');
   const $fileInput = document.getElementById('file-input');
   const $attachBtn = document.getElementById('attach-btn');
+  const $pollCreateButton = document.getElementById('poll-create-button');
+  const $pollComposer = document.getElementById('poll-composer');
+  const $pollCreateForm = document.getElementById('poll-create-form');
+  const $pollCreateOptions = document.getElementById('poll-create-options');
+  const $pollAddOption = document.getElementById('poll-add-option');
+  const $pollCreateStatus = document.getElementById('poll-create-status');
+  const $pollCreateSubmit = document.getElementById('poll-create-submit');
+  const $pollCreateCancel = document.getElementById('poll-create-cancel');
+  const pollSendsInFlight = new Set();
+  let pollCreateConversation = '';
+  let pollCreateInFlight = false;
   const $attachPreview = document.getElementById('attach-preview');
   const $attachThumb = document.getElementById('attach-thumb');
   const $attachName = document.getElementById('attach-name');
@@ -8501,6 +8562,10 @@ body::after {
     return false;
   }
 
+  function conversationSupportsPolls(convo) {
+    return state.whatsAppPolls && sourcePlatformOf(convo) === 'whatsapp';
+  }
+
   function conversationCanQueueOutbound(convo) {
     if (!convo) return false;
     const platform = sourcePlatformOf(convo);
@@ -8540,6 +8605,7 @@ body::after {
 
   function isMessageEditable(message, convo = activeConversation) {
     if (!message || !convo || !conversationSupportsEdit(convo)) return false;
+    if (message.poll) return false;
     if (!message.IsFromMe || message._pendingSend) return false;
     if (isFailedMessageStatus(message.Status) || isSendingMessageStatus(message.Status)) return false;
     if (message.MediaID || message.MimeType) return false;
@@ -8618,7 +8684,7 @@ body::after {
   }
 
   function messageHasForwardableContent(message) {
-    return !!(forwardableBody(message) || (message && message.MediaID));
+    return !message?.poll && !!(forwardableBody(message) || (message && message.MediaID));
   }
 
   function mediaKindLabel(mimeType) {
@@ -10295,6 +10361,9 @@ body::after {
   }
 
   function refreshComposeRouteUI() {
+    $pollCreateButton.hidden = !conversationSupportsPolls(activeConversation);
+    $pollCreateButton.disabled = !whatsAppStatus.connected || !!editingMsg || pollCreateInFlight;
+    if ($pollComposer.open && !pollCreateInFlight && pollCreateConversation !== activeConvoId) $pollComposer.close();
     if ($composeGifBtn) {
       // The v2 outbox has no GIF send path; keep this hidden in primary until Wave 4.
       $composeGifBtn.hidden = state.v2Primary !== false;
@@ -11593,6 +11662,99 @@ body::after {
     }
     return `${r.status} ${r.statusText}`;
   }
+
+  async function postPollAction(path, payload) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 40000);
+    try {
+      const response = await fetch(API + path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+      if (!response.ok) throw new Error(await responseError(response));
+      return await response.json();
+    } catch (err) {
+      if (err.name === 'AbortError') throw new Error('WhatsApp delivery could not be confirmed. Check the chat before trying again.');
+      throw err;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  function syncPollOptionFields() {
+    const rows = Array.from($pollCreateOptions.children);
+    rows.forEach((row, index) => {
+      const label = `Option ${index + 1}`;
+      const input = row.querySelector('input');
+      const remove = row.querySelector('button');
+      input.placeholder = label;
+      input.setAttribute('aria-label', label);
+      remove.setAttribute('aria-label', `Remove ${label.toLowerCase()}`);
+      remove.hidden = rows.length <= 2;
+    });
+    $pollAddOption.disabled = rows.length >= 12;
+  }
+
+  function addPollOptionField() {
+    const row = document.createElement('div');
+    row.className = 'poll-create-option';
+    row.innerHTML = '<input type="text" maxlength="100" required><button type="button" class="cd-btn">Remove</button>';
+    row.querySelector('button').addEventListener('click', () => {
+      row.remove();
+      syncPollOptionFields();
+      $pollAddOption.focus();
+    });
+    $pollCreateOptions.append(row);
+    syncPollOptionFields();
+    return row.querySelector('input');
+  }
+
+  $pollCreateButton.addEventListener('click', () => {
+    if ($pollCreateButton.disabled || !conversationSupportsPolls(activeConversation)) return;
+    pollCreateConversation = activeConvoId;
+    $pollCreateForm.reset();
+    $pollCreateStatus.textContent = '';
+    $pollCreateOptions.replaceChildren();
+    addPollOptionField();
+    addPollOptionField();
+    closeMessageAndComposePopovers();
+    $pollComposer.showModal();
+  });
+  $pollAddOption.addEventListener('click', () => addPollOptionField().focus());
+  $pollCreateCancel.addEventListener('click', () => $pollComposer.close());
+  $pollComposer.addEventListener('cancel', event => {
+    if (pollCreateInFlight) event.preventDefault();
+  });
+  $pollCreateForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (pollCreateInFlight) return;
+    const conversationID = pollCreateConversation;
+    if (!conversationID || activeConvoId !== conversationID) return;
+    const form = new FormData($pollCreateForm);
+    pollCreateInFlight = true;
+    $pollCreateSubmit.disabled = $pollCreateCancel.disabled = true;
+    $pollCreateStatus.textContent = 'Sending poll…';
+    try {
+      const result = await postPollAction(`/api/v1/conversations/${encodeURIComponent(conversationID)}/polls`, {
+        question: form.get('question'),
+        options: Array.from($pollCreateOptions.querySelectorAll('input'), input => input.value),
+        allow_multiple: form.has('allow_multiple'),
+      });
+      $pollComposer.close();
+      if (activeConvoId === conversationID) {
+        if (result.warning) showThreadFeedback(result.warning);
+        loadMessages(conversationID, { poll: true });
+      }
+    } catch (err) {
+      $pollCreateStatus.textContent = err.message || 'Could not send the poll.';
+    } finally {
+      pollCreateInFlight = false;
+      $pollCreateSubmit.disabled = $pollCreateCancel.disabled = false;
+      refreshComposeRouteUI();
+    }
+  });
 
   async function postJSON(url, body) {
     try {
@@ -13573,6 +13735,9 @@ body::after {
       transcript,
       transcriptModel,
       body: (message && message.Body) || '',
+      poll: message?.poll || null,
+      pollConnected: !!message?.poll && conversationSupportsPolls(activeConversation) && whatsAppStatus.connected,
+      pollPending: !!message?.poll && pollSendsInFlight.has(messageID),
       platform: sourcePlatformOf(message),
       showMixedSourceChips: !!context.showMixedSourceChips,
       isGroup: !!activeConvoIsGroup,
@@ -13820,6 +13985,104 @@ body::after {
     msgEl.dataset.lastReactionsHtml = html;
   }
 
+  function messagePollHTML(poll, connected, messageID) {
+    const closed = poll.closes_at_ms > 0 && poll.closes_at_ms <= Date.now();
+    const canVote = connected && !closed && !poll.read_only;
+    const limit = poll.max_selections;
+    const guidance = closed ? 'Poll closed' : poll.read_only ? 'Vote in WhatsApp'
+      : !connected ? 'Connect WhatsApp to vote' : limit === 1 ? 'Select one answer'
+      : limit > 1 ? `Select up to ${limit} answers` : 'Select one or more answers';
+    const voters = Number(poll.voter_count || 0);
+    const options = poll.options.map((option, index) => {
+      const votes = Number(option.votes || 0);
+      return `<label class="poll-option">
+        <input type="${limit === 1 ? 'radio' : 'checkbox'}" name="poll-option" value="${index}"
+          ${option.selected ? 'checked' : ''} ${canVote && !pollSendsInFlight.has(messageID) ? '' : 'disabled'}>
+        <span>${escapeHtml(option.label)}</span><span class="poll-option-count" aria-label="${votes} votes">${votes}</span>
+      </label>`;
+    }).join('');
+    return `<form class="message-poll"><fieldset>
+        <legend>${escapeHtml(poll.question)}</legend>
+        <p class="poll-details">${escapeHtml(guidance)} · ${voters} ${voters === 1 ? 'voter' : 'voters'}</p>
+        ${options}
+      </fieldset>
+      ${canVote ? `<div class="poll-actions">
+        <button class="cd-btn poll-clear-vote" type="button" ${poll.options.some(option => option.selected) && !pollSendsInFlight.has(messageID) ? '' : 'hidden'}>Withdraw vote</button>
+        <button class="cd-btn primary" type="submit" disabled>Save vote</button>
+      </div>` : ''}
+      <p class="poll-status" role="status">${pollSendsInFlight.has(messageID) ? 'Saving vote…' : ''}</p>
+    </form>`;
+  }
+
+  function bindMessagePoll(form, message) {
+    const save = form.querySelector('button[type="submit"]');
+    if (!save) return;
+    const withdraw = form.querySelector('.poll-clear-vote');
+    const status = form.querySelector('.poll-status');
+    const options = Array.from(form.querySelectorAll('input'));
+    const messageID = message.MessageID;
+    const poll = message.poll;
+    const original = poll.options.map((option, index) => option.selected ? index : -1).filter(index => index >= 0);
+    const selection = () => options.flatMap((input, index) => input.checked ? [index] : []);
+    const update = () => {
+      const selected = selection();
+      const same = selected.length === original.length && selected.every((index, i) => original[i] === index);
+      save.disabled = same || pollSendsInFlight.has(messageID) || (poll.max_selections > 0 && selected.length > poll.max_selections);
+      withdraw.disabled = pollSendsInFlight.has(messageID);
+    };
+    const send = async selected => {
+      if (pollSendsInFlight.has(messageID)) return;
+      const conversationID = activeConvoId;
+      pollSendsInFlight.add(messageID);
+      for (const input of options) input.disabled = true;
+      status.textContent = 'Saving vote…';
+      update();
+      let result;
+      try {
+        result = await postPollAction(`/api/v1/messages/${encodeURIComponent(messageID)}/poll-vote`, { selected });
+      } catch (error) {
+        status.textContent = error.message || 'Could not save the vote.';
+        if (!form.isConnected && activeConvoId === conversationID) showThreadFeedback(status.textContent);
+      } finally {
+        pollSendsInFlight.delete(messageID);
+        for (const input of options) input.disabled = false;
+        update();
+      }
+      if (activeConvoId !== conversationID) return;
+      if (!result) {
+        if (!form.isConnected) renderLoadedMessages({ previousScrollTop: $messagesArea.scrollTop });
+        return;
+      }
+      if (result.warning) showThreadFeedback(result.warning);
+      if (!result.warning) {
+        loadedMessages = loadedMessages.map(current => {
+          if (current.MessageID !== messageID || !current.poll) return current;
+          const currentPoll = current.poll;
+          const hadVote = currentPoll.options.some(option => option.selected);
+          return { ...current, poll: { ...currentPoll,
+            voter_count: Math.max(0, currentPoll.voter_count + Number(selected.length > 0) - Number(hadVote)),
+            options: currentPoll.options.map((option, index) => {
+              const checked = selected.includes(index);
+              return { ...option, selected: checked, votes: Math.max(0, option.votes + Number(checked) - Number(option.selected)) };
+            }),
+          } };
+        });
+      }
+      renderLoadedMessages({ previousScrollTop: $messagesArea.scrollTop, stickToBottom: threadShouldFollowBottom });
+      loadMessages(conversationID, { poll: true });
+    };
+    form.addEventListener('change', () => {
+      const overLimit = poll.max_selections > 0 && selection().length > poll.max_selections;
+      status.textContent = overLimit ? `Select up to ${poll.max_selections} answers.` : '';
+      update();
+    });
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      if (!save.disabled) send(selection());
+    });
+    withdraw.addEventListener('click', () => send([]));
+  }
+
   function buildThreadMessageNode(message, context, model = threadMessageRenderModel(message, context)) {
     const { content, structural, patchable, senderAvatarProps } = model;
     const msgID = structural.messageID;
@@ -13899,13 +14162,15 @@ body::after {
     }
     const previewURL = content.body ? extractMessageURLs(content.body)[0] : '';
     const shouldHideGenericMediaBody = !!structural.mediaID && isGenericMediaBody(content.body);
-    if (content.body && !shouldHideGenericMediaBody) {
+    if (content.poll) {
+      html += messagePollHTML(content.poll, content.pollConnected, msgID);
+    } else if (content.body && !shouldHideGenericMediaBody) {
       html += `<div class="msg-body">${linkifyMessageBody(content.body)}</div>`;
       if (previewURL) {
         html += `<div class="msg-link-preview-shell" data-preview-url="${escapeHtml(previewURL)}"></div>`;
       }
     }
-    if (!content.body && !structural.mediaID) {
+    if (!content.poll && !content.body && !structural.mediaID) {
       html += `<div class="msg-body" style="color:var(--text-muted);font-style:italic">Empty message</div>`;
     }
 
@@ -13939,6 +14204,7 @@ body::after {
     html += `<div class="emoji-full-panel" id="emoji-full-${safeMsgId}"></div>`;
 
     el.innerHTML = html;
+    if (content.poll) bindMessagePoll(el.querySelector('.message-poll'), message);
     el.dataset.msgId = msgID;
     el.dataset.lastReactionsHtml = reactionsHTML;
     const timeEl = el.querySelector(':scope > .msg-time');
@@ -19074,6 +19340,7 @@ body::after {
       const signalCaps = status.capabilities && status.capabilities.signal ? status.capabilities.signal : null;
       const nextWhatsAppGifSend = whatsappCaps ? (whatsappCaps.send_gif !== false) : true;
       const nextWhatsAppAnimatedWebP = !!(whatsappCaps && whatsappCaps.animated_webp === true);
+      const nextWhatsAppPolls = whatsappCaps?.polls === true;
       const nextEditCaps = {
         google: !!(googleCaps && googleCaps.edit_message === true),
         whatsapp: whatsappCaps ? (whatsappCaps.edit_message !== false) : true,
@@ -19081,6 +19348,7 @@ body::after {
       };
       const capabilitiesChanged = state.whatsappGifSend !== nextWhatsAppGifSend
         || state.whatsappAnimatedWebP !== nextWhatsAppAnimatedWebP
+        || state.whatsAppPolls !== nextWhatsAppPolls
         || state.editCapabilities.google !== nextEditCaps.google
         || state.editCapabilities.whatsapp !== nextEditCaps.whatsapp
         || state.editCapabilities.signal !== nextEditCaps.signal;
@@ -19088,6 +19356,7 @@ body::after {
       state.v2Primary = status.v2_primary === true;
       state.whatsappGifSend = nextWhatsAppGifSend;
       state.whatsappAnimatedWebP = nextWhatsAppAnimatedWebP;
+      state.whatsAppPolls = nextWhatsAppPolls;
       state.editCapabilities = nextEditCaps;
       browserOnline = browserReportsOnline();
       applyAppStatus(status);

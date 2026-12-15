@@ -389,16 +389,17 @@ type ingressObservation struct {
 var ErrIngressNotObserved = errors.New("whatsapp ingress: no lifecycle generation is accepting frames")
 
 type whatsappMessageIngressEnvelope struct {
-	Kind        string            `json:"kind"`
-	ChatJID     string            `json:"chat_jid"`
-	SenderJID   string            `json:"sender_jid"`
-	MessageID   string            `json:"message_id"`
-	TimestampMS int64             `json:"timestamp_ms"`
-	IsFromMe    bool              `json:"is_from_me"`
-	IsGroup     bool              `json:"is_group"`
-	PushName    string            `json:"push_name"`
-	Mentions    map[string]string `json:"mentions"`
-	ProtoB64    []byte            `json:"proto_b64"`
+	Kind        string                 `json:"kind"`
+	ChatJID     string                 `json:"chat_jid"`
+	SenderJID   string                 `json:"sender_jid"`
+	MessageID   string                 `json:"message_id"`
+	TimestampMS int64                  `json:"timestamp_ms"`
+	IsFromMe    bool                   `json:"is_from_me"`
+	IsGroup     bool                   `json:"is_group"`
+	PushName    string                 `json:"push_name"`
+	Mentions    map[string]string      `json:"mentions"`
+	ProtoB64    []byte                 `json:"proto_b64"`
+	PollVote    *waE2E.PollVoteMessage `json:"poll_vote,omitempty"`
 }
 
 type whatsappReceiptIngressEnvelope struct {
@@ -2670,6 +2671,10 @@ func (b *Bridge) wantsIngress() bool {
 // or that panics the observer would fail the same way again, so it is logged
 // and reported as handled, as before.
 func (b *Bridge) captureMessageIngress(evt *waevents.Message, chatJID watypes.JID) (dedupeKey string, deliveryErr error) {
+	return b.captureMessageWithPollVote(evt, chatJID, nil)
+}
+
+func (b *Bridge) captureMessageWithPollVote(evt *waevents.Message, chatJID watypes.JID, vote *waE2E.PollVoteMessage) (dedupeKey string, deliveryErr error) {
 	// Capture is strictly additive observation: a panic anywhere in the
 	// capture body must not reach the whatsmeow callback or skip the legacy
 	// handling that follows it.
@@ -2681,6 +2686,9 @@ func (b *Bridge) captureMessageIngress(evt *waevents.Message, chatJID watypes.JI
 	}()
 	if !b.wantsIngress() {
 		return "", nil
+	}
+	if vote == nil {
+		vote = b.decryptIncomingPollVote(evt)
 	}
 	receivedAt := time.Now()
 	protoBytes, err := proto.Marshal(evt.Message)
@@ -2708,12 +2716,18 @@ func (b *Bridge) captureMessageIngress(evt *waevents.Message, chatJID watypes.JI
 		PushName:    evt.Info.PushName,
 		Mentions:    mentions,
 		ProtoB64:    protoBytes,
+		PollVote:    vote,
 	})
 	if err != nil {
 		b.logIngressCaptureError("message", err)
 		return "", nil
 	}
 	dedupeKey = "msg:" + string(evt.Info.ID) + ":" + ingressHash8(protoBytes)
+	if vote != nil {
+		// An encrypted copy may have been captured before its poll secret was
+		// available. A later decrypted delivery needs a fresh inbox row.
+		dedupeKey += ":vote"
+	}
 	return dedupeKey, b.emitIngress(IngressFrame{
 		DedupeKey:  dedupeKey,
 		ReceivedAt: receivedAt,
@@ -6818,8 +6832,11 @@ func extractMessageBody(msg *waE2E.Message) string {
 		return locationMessagePlaceholder(msg)
 	case msg.GetLiveLocationMessage() != nil:
 		return "[Live location]"
-	case pollMessagePlaceholder(msg) != "":
-		return pollMessagePlaceholder(msg)
+	case pollCreationMessage(msg) != nil:
+		if q := strings.TrimSpace(pollCreationMessage(msg).GetName()); q != "" {
+			return "[Poll: " + q + "]"
+		}
+		return "[Poll]"
 	case msg.GetPollUpdateMessage() != nil:
 		return "[Poll vote]"
 	case msg.GetEventMessage() != nil:
@@ -6975,10 +6992,10 @@ func locationMessagePlaceholder(msg *waE2E.Message) string {
 	return "[Location]"
 }
 
-// pollMessagePlaceholder returns a human-readable body for any of the poll
-// variants (V1-V6), or "" if the message isn't a poll. The poll "name" is the
-// question text.
-func pollMessagePlaceholder(msg *waE2E.Message) string {
+func pollCreationMessage(msg *waE2E.Message) *waE2E.PollCreationMessage {
+	for msg.GetPollCreationMessageV4().GetMessage() != nil {
+		msg = unwrapWhatsAppMessage(msg.GetPollCreationMessageV4().GetMessage())
+	}
 	candidates := []*waE2E.PollCreationMessage{
 		msg.GetPollCreationMessage(),
 		msg.GetPollCreationMessageV2(),
@@ -6987,15 +7004,11 @@ func pollMessagePlaceholder(msg *waE2E.Message) string {
 		msg.GetPollCreationMessageV6(),
 	}
 	for _, poll := range candidates {
-		if poll == nil {
-			continue
+		if poll != nil {
+			return poll
 		}
-		if q := strings.TrimSpace(poll.GetName()); q != "" {
-			return "[Poll: " + q + "]"
-		}
-		return "[Poll]"
 	}
-	return ""
+	return nil
 }
 
 // describeWhatsAppMessageContent returns a comma-separated list of non-nil

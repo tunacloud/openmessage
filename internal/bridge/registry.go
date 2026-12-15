@@ -50,6 +50,7 @@ type DispatchLease struct {
 	ReadReceipt ReadReceiptSender
 	Download    MediaDownloader
 	Edit        EditSender
+	Poll        PollSender
 	release     func()
 	closeOnce   sync.Once
 }
@@ -97,6 +98,7 @@ type registryEntry struct {
 	readReceipt  ReadReceiptSender
 	download     MediaDownloader
 	edit         EditSender
+	poll         PollSender
 	pairer       Pairer
 }
 
@@ -230,6 +232,7 @@ func (r *AccountRegistry) Acquire(
 		ReadReceipt: narrowReadReceiptSender(entry.readReceipt),
 		Download:    narrowMediaDownloader(entry.download),
 		Edit:        narrowEditSender(entry.edit),
+		Poll:        narrowPollSender(entry.poll),
 		release:     func() {},
 	}, nil
 }
@@ -243,6 +246,7 @@ func discoverRegistryEntry(adapter Adapter) *registryEntry {
 	entry.readReceipt, _ = adapter.(ReadReceiptSender)
 	entry.download, _ = adapter.(MediaDownloader)
 	entry.edit, _ = adapter.(EditSender)
+	entry.poll, _ = adapter.(PollSender)
 	// A Pairer accepts a PairMethod but does not reveal which methods it
 	// supports. Store the interface once, while deriving PairQR/PairPhone only
 	// from explicit declared metadata below.
@@ -256,6 +260,7 @@ func discoverRegistryEntry(adapter Adapter) *registryEntry {
 		ReadReceipts:      entry.readReceipt != nil,
 		MediaDownload:     entry.download != nil,
 		EditMessage:       entry.edit != nil,
+		Polls:             entry.poll != nil,
 	}
 	if declarer, ok := adapter.(CapabilityDeclarer); ok {
 		entry.caps = mergeCapabilitySets(entry.caps, declarer.DeclaredCapabilities())
@@ -279,6 +284,8 @@ func (e *registryEntry) hasDispatchCapability(capability Capability) (available,
 		return e.download != nil, true
 	case CapabilityEditMessage:
 		return e.edit != nil, true
+	case CapabilityPolls:
+		return e.poll != nil, true
 	default:
 		return false, false
 	}
@@ -300,6 +307,8 @@ func capabilityReported(caps CapabilitySet, capability Capability) bool {
 		return caps.MediaDownload
 	case CapabilityEditMessage:
 		return caps.EditMessage
+	case CapabilityPolls:
+		return caps.Polls
 	default:
 		return false
 	}
@@ -316,6 +325,7 @@ func mergeCapabilitySets(a, b CapabilitySet) CapabilitySet {
 		PairPhone:         a.PairPhone || b.PairPhone,
 		MediaDownload:     a.MediaDownload || b.MediaDownload,
 		EditMessage:       a.EditMessage || b.EditMessage,
+		Polls:             a.Polls || b.Polls,
 	}
 }
 
