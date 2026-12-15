@@ -152,6 +152,7 @@ type APIOptions struct {
 	FetchLinkPreview                    LinkPreviewFetcher
 	FetchLinkPreviewImage               LinkPreviewImageFetcher
 	SendWhatsAppText                    func(conversationID, body, replyToID string) (*db.Message, error)
+	LegacyWhatsAppPolls                 bridge.PollSender
 	EditWhatsAppMessage                 func(conversationID, messageID, body string) (*db.Message, error)
 	SendWhatsAppReaction                func(conversationID, messageID, emoji, action string) error
 	SendSignalText                      func(conversationID, body, replyToID string) (*db.Message, error)
@@ -247,7 +248,7 @@ func APIHandlerWithOptions(store *db.Store, cli *client.Client, logger zerolog.L
 	if reads == nil {
 		reads = store
 	}
-	v1 := registerV1Routes(mux, store, logger, opts.V2, opts.V2Primary)
+	v1 := registerV1Routes(mux, store, logger, opts.V2, opts.V2Primary, opts.LegacyWhatsAppPolls)
 	registerTelegramRoutes(mux, opts.Telegram)
 	diagnosticsStartedAt := time.Now()
 	getClient := func() *client.Client {
@@ -480,7 +481,7 @@ func APIHandlerWithOptions(store *db.Store, cli *client.Client, logger zerolog.L
 				"avatar":         opts.WhatsAppAvatar != nil,
 				"send_text":      opts.SendWhatsAppText != nil,
 				"edit_message":   (!opts.V2Primary && opts.EditWhatsAppMessage != nil) || v2Supports(bridge.PlatformWhatsApp, edits),
-				"polls":          v2Supports(bridge.PlatformWhatsApp, func(caps bridge.CapabilitySet) bool { return caps.Polls }),
+				"polls":          (!opts.V2Primary && opts.LegacyWhatsAppPolls != nil) || v2Supports(bridge.PlatformWhatsApp, func(caps bridge.CapabilitySet) bool { return caps.Polls }),
 				"send_media":     opts.SendWhatsAppMedia != nil || opts.SendWhatsAppMediaContext != nil,
 				"send_gif":       canSendWhatsAppMedia && whatsAppGIFReady(),
 				"animated_webp":  canSendWhatsAppMedia && whatsAppAnimatedWebPReady(),

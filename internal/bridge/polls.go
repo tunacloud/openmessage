@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"context"
+	"crypto/sha256"
 	"time"
 )
 
@@ -24,6 +25,47 @@ type PollVoteEvent struct {
 	Voter                IdentityRef
 	OptionHashes         [][]byte
 	OccurredAt           time.Time
+}
+
+const SelfPollVoter = "self"
+
+// PollTally counts one current selection per voter. It ignores unknown hashes
+// and counts each option only once per voter even if it is repeated on the wire.
+type PollTally struct {
+	Counts     []int
+	Selected   []bool
+	VoterCount int
+	indexes    map[string]int
+}
+
+func NewPollTally(options []string) PollTally {
+	tally := PollTally{
+		Counts: make([]int, len(options)), Selected: make([]bool, len(options)),
+		indexes: make(map[string]int, len(options)),
+	}
+	for index, option := range options {
+		hash := sha256.Sum256([]byte(option))
+		tally.indexes[string(hash[:])] = index
+	}
+	return tally
+}
+
+func (tally *PollTally) AddVote(hashes [][]byte, isSelf bool) {
+	seen := make(map[int]bool, len(hashes))
+	for _, hash := range hashes {
+		index, ok := tally.indexes[string(hash)]
+		if !ok || seen[index] {
+			continue
+		}
+		seen[index] = true
+		tally.Counts[index]++
+		if isSelf {
+			tally.Selected[index] = true
+		}
+	}
+	if len(seen) > 0 {
+		tally.VoterCount++
+	}
 }
 
 type PollCreateRequest struct {

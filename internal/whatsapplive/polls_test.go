@@ -4,12 +4,17 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/maxghenis/openmessage/internal/bridge"
+	"github.com/maxghenis/openmessage/internal/db"
 	"go.mau.fi/whatsmeow"
+	waCommon "go.mau.fi/whatsmeow/proto/waCommon"
 	waE2E "go.mau.fi/whatsmeow/proto/waE2E"
+	waHistorySync "go.mau.fi/whatsmeow/proto/waHistorySync"
+	waWeb "go.mau.fi/whatsmeow/proto/waWeb"
 	wastore "go.mau.fi/whatsmeow/store"
 	watypes "go.mau.fi/whatsmeow/types"
 	waevents "go.mau.fi/whatsmeow/types/events"
@@ -75,5 +80,85 @@ func TestWhatsAppPollSendCapturesCreationAndEncryptedVote(t *testing.T) {
 	})
 	if !proto.Equal(decoded, frames[1].PollVote) || len(decoded.GetSelectedOptions()) != 1 {
 		t.Fatal("the durable selection did not match the decrypted protocol vote")
+	}
+}
+
+func TestLegacyWhatsAppPollsSendAndSyncWithoutV2Ingress(t *testing.T) {
+	store, err := db.New(filepath.Join(t.TempDir(), "messages.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	b := connectedMediaTestBridge()
+	b.store = store
+	own := b.client.Store.GetJID().ToNonAD()
+	peer := watypes.NewJID("15555550101", watypes.DefaultUserServer)
+	b.client.Store.MsgSecrets = pollTestSecrets{secret: bytes.Repeat([]byte{4}, 32)}
+	sender := b.LegacyPollSender()
+	previousSend, previousConnected := sendTextMessage, clientIsConnected
+	t.Cleanup(func() { sendTextMessage, clientIsConnected = previousSend, previousConnected })
+	clientIsConnected = func(*whatsmeow.Client) bool { return true }
+	var sent []*waE2E.Message
+	sendTextMessage = func(_ *whatsmeow.Client, _ context.Context, chat watypes.JID, message *waE2E.Message, extra ...whatsmeow.SendRequestExtra) (whatsmeow.SendResponse, error) {
+		if update := message.GetPollUpdateMessage(); update != nil {
+			update.SenderTimestampMS = proto.Int64(1_800_000_000_000 + int64(len(sent)))
+		}
+		sent = append(sent, message)
+		return whatsmeow.SendResponse{ID: extra[0].ID, Timestamp: time.Now(), Sender: own, Chat: chat}, nil
+	}
+
+	ctx := context.Background()
+	conversationID := waConversationID(peer)
+	definition := bridge.Poll{Question: "When?", Options: []string{"Friday", "Saturday"}, MaxSelections: 1}
+	created, err := sender.CreatePoll(ctx, bridge.PollCreateRequest{ConversationID: conversationID, Poll: definition})
+	if err != nil || created.RemoteMessageID == "" {
+		t.Fatalf("create poll = %+v, err = %v", created, err)
+	}
+	readPoll := func() *db.Poll {
+		t.Helper()
+		messages, err := store.GetMessagesByConversation(conversationID, 20)
+		if err != nil || len(messages) != 1 || messages[0].Poll == nil {
+			t.Fatalf("legacy chat messages = %+v, err = %v", messages, err)
+		}
+		return messages[0].Poll
+	}
+	if poll := readPoll(); poll.Question != definition.Question || poll.VoterCount != 0 {
+		t.Fatalf("new poll = %+v", poll)
+	}
+	request := bridge.PollVoteRequest{
+		ConversationID: conversationID, PollMessageID: created.RemoteMessageID, PollIsOutgoing: true,
+		OptionNames: []string{"Saturday"},
+	}
+	if _, err := sender.VoteInPoll(ctx, request); err != nil {
+		t.Fatal(err)
+	}
+	if poll := readPoll(); !poll.Options[1].Selected || poll.Options[1].Votes != 1 {
+		t.Fatalf("poll after voting = %+v", poll)
+	}
+	request.OptionNames = nil
+	if _, err := sender.VoteInPoll(ctx, request); err != nil {
+		t.Fatal(err)
+	}
+	if poll := readPoll(); poll.VoterCount != 0 || poll.Options[1].Selected {
+		t.Fatalf("poll after withdrawal = %+v", poll)
+	}
+
+	historicalPoll := &waWeb.WebMessageInfo{
+		Key:     &waCommon.MessageKey{RemoteJID: proto.String(peer.String()), ID: proto.String(created.RemoteMessageID), FromMe: proto.Bool(true)},
+		Message: sent[0], MessageTimestamp: proto.Uint64(uint64(created.AcceptedAt.Unix())),
+		PollUpdates: []*waWeb.PollUpdate{{
+			PollUpdateMessageKey: &waCommon.MessageKey{ID: proto.String("peer-vote")},
+			Vote:                 &waE2E.PollVoteMessage{SelectedOptions: whatsmeow.HashPollOptions([]string{"Friday"})},
+			ServerTimestampMS:    proto.Int64(created.AcceptedAt.UnixMilli() + 1),
+		}},
+	}
+	b.handleHistorySync(&waevents.HistorySync{Data: &waHistorySync.HistorySync{
+		Conversations: []*waHistorySync.Conversation{{
+			ID: proto.String(peer.String()), Messages: []*waHistorySync.HistorySyncMsg{{Message: historicalPoll}},
+		}},
+	}})
+	if poll := readPoll(); poll.VoterCount != 1 || poll.Options[0].Selected || poll.Options[0].Votes != 1 {
+		t.Fatalf("poll after history sync = %+v", poll)
 	}
 }

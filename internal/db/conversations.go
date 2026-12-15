@@ -187,7 +187,8 @@ func (s *Store) MergeConversationIDs(sourceID, targetID string) error {
 	// transaction starts with BEGIN IMMEDIATE and waits for any other
 	// process's writer.
 	var exists bool
-	if err := s.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM conversations WHERE conversation_id = ?)`, sourceID).Scan(&exists); err != nil || !exists {
+	if err := s.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM conversations WHERE conversation_id = ?)
+		OR EXISTS (SELECT 1 FROM whatsapp_poll_votes WHERE conversation_id = ?)`, sourceID, sourceID).Scan(&exists); err != nil || !exists {
 		return err
 	}
 
@@ -202,6 +203,9 @@ func (s *Store) MergeConversationIDs(sourceID, targetID string) error {
 		return err
 	}
 	if source == nil {
+		if err := mergeWhatsAppPollVotesTx(tx, sourceID, targetID); err != nil {
+			return err
+		}
 		return tx.Commit()
 	}
 	target, err := getConversationTx(tx, targetID)
@@ -210,6 +214,9 @@ func (s *Store) MergeConversationIDs(sourceID, targetID string) error {
 	}
 
 	if _, err := tx.Exec(`UPDATE messages SET conversation_id = ? WHERE conversation_id = ?`, targetID, sourceID); err != nil {
+		return err
+	}
+	if err := mergeWhatsAppPollVotesTx(tx, sourceID, targetID); err != nil {
 		return err
 	}
 	if err := s.migrateProvisionalAliasesConversationTx(tx, sourceID, targetID); err != nil {

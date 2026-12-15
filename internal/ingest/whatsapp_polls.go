@@ -2,36 +2,17 @@ package ingest
 
 import (
 	"context"
-	"crypto/sha256"
-	"strings"
-	"time"
 
 	"github.com/maxghenis/openmessage/internal/bridge"
-	"github.com/maxghenis/openmessage/internal/storage/sqlite"
 	"github.com/maxghenis/openmessage/internal/v2keys"
+	"github.com/maxghenis/openmessage/internal/whatsapplive"
 	waE2E "go.mau.fi/whatsmeow/proto/waE2E"
 	waWeb "go.mau.fi/whatsmeow/proto/waWeb"
 )
 
 func whatsAppPollVote(conversationID, pollID, voteID string, voter bridge.IdentityRef, vote *waE2E.PollVoteMessage, timestampMS int64) (bridge.Event, bool) {
-	pollID = strings.TrimSpace(pollID)
-	voteID = strings.TrimSpace(voteID)
-	if pollID == "" || voteID == "" || pollID == voteID || timestampMS <= 0 || vote == nil || (!voter.IsSelf && identityRaw(voter) == "") {
-		return bridge.Event{}, false
-	}
-	for _, hash := range vote.GetSelectedOptions() {
-		if len(hash) != sha256.Size {
-			return bridge.Event{}, false
-		}
-	}
-	return bridge.Event{Kind: bridge.EventPollVote, PollVote: &bridge.PollVoteEvent{
-		RemoteConversationID: conversationID,
-		PollRemoteMessageID:  pollID,
-		VoteRemoteMessageID:  voteID,
-		Voter:                voter,
-		OptionHashes:         vote.GetSelectedOptions(),
-		OccurredAt:           time.UnixMilli(timestampMS),
-	}}, true
+	event := whatsapplive.NormalizePollVote(conversationID, pollID, voteID, voter, vote, timestampMS)
+	return bridge.Event{Kind: bridge.EventPollVote, PollVote: event}, event != nil
 }
 
 func whatsAppHistoryPollVotes(envelope whatsAppFrameEnvelope, updates []*waWeb.PollUpdate, aliases map[string]string) []bridge.Event {
@@ -59,7 +40,7 @@ func (w *Worker) projectPollVote(ctx context.Context, accountID string, vote bri
 	if err != nil {
 		return false, err
 	}
-	voterKey := sqlite.SelfPollVoter
+	voterKey := bridge.SelfPollVoter
 	if !vote.Voter.IsSelf {
 		identity, err := v2keys.IdentityKey(accountID, string(bridge.PlatformWhatsApp), identityRaw(vote.Voter))
 		if err != nil {

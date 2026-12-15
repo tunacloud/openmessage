@@ -14,7 +14,9 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
+	"github.com/maxghenis/openmessage/internal/bridge"
 	_ "modernc.org/sqlite"
 )
 
@@ -53,6 +55,12 @@ type legacyMessage struct {
 	TranscribedAtMS int64
 	TranscriptModel string
 	Edited          bool
+	PollJSON        string
+}
+
+type legacyPollVote struct {
+	bridge.PollVoteEvent
+	VoterKey string
 }
 
 type legacyContact struct {
@@ -89,6 +97,7 @@ type legacyDataset struct {
 	contacts      []legacyContact
 	unified       []legacyUnifiedContact
 	scheduled     []legacyScheduledMessage
+	pollVotes     []legacyPollVote
 
 	tableCounts              map[string]int64
 	scheduleByStatus         map[string]int64
@@ -253,6 +262,10 @@ func loadLegacyRows(ctx context.Context, database *sql.DB, dataset *legacyDatase
 	if msgCols["edited"] {
 		editedExpr = "COALESCE(edited, 0)"
 	}
+	pollExpr := "''"
+	if msgCols["poll_json"] {
+		pollExpr = "COALESCE(poll_json, '')"
+	}
 
 	// COALESCE every scanned column: a real legacy store can carry NULLs in
 	// columns the clean-slate schema treats as non-null (observed: SMS rows with
@@ -267,7 +280,7 @@ func loadLegacyRows(ctx context.Context, database *sql.DB, dataset *legacyDatase
 		       COALESCE(decryption_key, ''), COALESCE(reactions, ''), COALESCE(reply_to_id, ''),
 		       COALESCE(source_platform, ''), COALESCE(source_id, ''),
 		       COALESCE(transcript, ''), COALESCE(transcribed_at, 0), COALESCE(transcript_model, ''),
-		       `+editedExpr+`
+		       `+editedExpr+`, `+pollExpr+`
 		FROM messages
 		ORDER BY source_platform, conversation_id, timestamp_ms, message_id
 	`)
@@ -281,7 +294,7 @@ func loadLegacyRows(ctx context.Context, database *sql.DB, dataset *legacyDatase
 			&row.Body, &row.TimestampMS, &row.Status, &row.IsFromMe, &row.MentionsMe,
 			&row.MediaID, &row.MIME, &row.DecryptionKey, &row.Reactions, &row.ReplyToID,
 			&row.Platform, &row.SourceID, &row.Transcript, &row.TranscribedAtMS,
-			&row.TranscriptModel, &row.Edited,
+			&row.TranscriptModel, &row.Edited, &row.PollJSON,
 		); err != nil {
 			rows.Close()
 			return fmt.Errorf("scan message: %w", err)
@@ -314,6 +327,10 @@ func loadLegacyRows(ctx context.Context, database *sql.DB, dataset *legacyDatase
 	}
 	if err := closeRows(rows); err != nil {
 		return fmt.Errorf("read messages: %w", err)
+	}
+	dataset.pollVotes, err = readLegacyPollVotes(ctx, database)
+	if err != nil {
+		return fmt.Errorf("read WhatsApp poll votes: %w", err)
 	}
 
 	rows, err = database.QueryContext(ctx, `
@@ -490,6 +507,37 @@ func validateLegacyRelationships(dataset *legacyDataset) error {
 		}
 	}
 	return nil
+}
+
+// readLegacyPollVotes also accepts stores created before poll support.
+func readLegacyPollVotes(ctx context.Context, database *sql.DB) ([]legacyPollVote, error) {
+	columns, err := legacyTableColumns(ctx, database, "whatsapp_poll_votes")
+	if err != nil || len(columns) == 0 {
+		return nil, err
+	}
+	rows, err := database.QueryContext(ctx, `
+		SELECT conversation_id, poll_message_id, voter_key, vote_remote_id, selected_json, occurred_at_ms
+		FROM whatsapp_poll_votes
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var votes []legacyPollVote
+	for rows.Next() {
+		var vote legacyPollVote
+		var selected string
+		var occurredAtMS int64
+		if err := rows.Scan(&vote.RemoteConversationID, &vote.PollRemoteMessageID, &vote.VoterKey, &vote.VoteRemoteMessageID, &selected, &occurredAtMS); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(selected), &vote.OptionHashes); err != nil {
+			return nil, err
+		}
+		vote.OccurredAt = time.UnixMilli(occurredAtMS)
+		votes = append(votes, vote)
+	}
+	return votes, rows.Err()
 }
 
 func legacyTableColumns(ctx context.Context, database *sql.DB, table string) (map[string]bool, error) {

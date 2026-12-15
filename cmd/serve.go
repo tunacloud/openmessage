@@ -272,6 +272,7 @@ func RunServe(logger zerolog.Logger, args ...string) error {
 	var googleSupervisor *bridge.Supervisor
 	var googleControl *googleSupervisorControl
 	var whatsappLifecycle *whatsappadapter.Adapter
+	var legacyWhatsAppPolls bridge.PollSender
 	var whatsappSupervisor *bridge.Supervisor
 	var whatsappControl *whatsappSupervisorControl
 	var signalLifecycle *signaladapter.Adapter
@@ -402,6 +403,7 @@ func RunServe(logger zerolog.Logger, args ...string) error {
 		whatsappBridge, initialized := initializeWhatsAppForServe(logger, a.InitializeWhatsApp)
 		if initialized {
 			whatsappLifecycle = whatsappadapter.New(whatsappAccountID, whatsappBridge)
+			legacyWhatsAppPolls = whatsappBridge.LegacyPollSender()
 			a.SetWhatsAppLifecycleNotifier(whatsappLifecycle)
 			if stack != nil {
 				if err := stack.RegisterAdapter(whatsappLifecycle); err != nil {
@@ -837,6 +839,7 @@ func RunServe(logger zerolog.Logger, args ...string) error {
 					return a.SignalQRCode()
 				},
 				SendWhatsAppText:                    a.SendWhatsAppText,
+				LegacyWhatsAppPolls:                 legacyWhatsAppPolls,
 				EditWhatsAppMessage:                 a.EditWhatsAppMessage,
 				SendWhatsAppReaction:                a.SendWhatsAppReaction,
 				SendSignalText:                      a.SendSignalText,
