@@ -284,6 +284,8 @@ func RunServe(logger zerolog.Logger, args ...string) error {
 		if os.Getenv("OPENMESSAGE_GOOGLE_PROACTIVE_COOKIE_REFRESH") == "1" {
 			profile := strings.TrimSpace(os.Getenv("OPENMESSAGE_CHROME_PROFILE"))
 			switch {
+			case runtime.GOOS != "linux":
+				logger.Warn().Msg("Proactive Google cookie refresh is available on Linux only")
 			case profile == "" || !googlecookies.NativeSupported():
 				logger.Warn().Msg("Proactive Google cookie refresh needs a readable OPENMESSAGE_CHROME_PROFILE")
 			case strings.TrimSpace(os.Getenv("OPENMESSAGE_COOKIE_REFRESH_SCRIPT")) != "":
