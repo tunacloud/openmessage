@@ -71,6 +71,7 @@ type MessageEvent struct {
 	Direction            string
 	Body                 string
 	Attachments          []Attachment
+	Poll                 *Poll
 	ReplyToRemoteID      string
 	OccurredAt           time.Time
 }
@@ -123,6 +124,7 @@ const (
 	EventMessageMutation EventKind = "message_mutation"
 	EventReaction        EventKind = "reaction"
 	EventReceipt         EventKind = "receipt"
+	EventPollVote        EventKind = "poll_vote"
 )
 
 // Event is the closed normalized durable projection contract: exactly one
@@ -136,6 +138,7 @@ type Event struct {
 	MessageMutation *MessageMutationEvent
 	Reaction        *ReactionEvent
 	Receipt         *ReceiptEvent
+	PollVote        *PollVoteEvent
 }
 
 type EphemeralEvent struct {
@@ -199,6 +202,7 @@ const (
 	CapabilityReadReceipts      Capability = "read_receipts"
 	CapabilityMediaDownload     Capability = "media_download"
 	CapabilityEditMessage       Capability = "edit_message"
+	CapabilityPolls             Capability = "polls"
 )
 
 type CapabilitySet struct {
@@ -211,6 +215,7 @@ type CapabilitySet struct {
 	PairPhone         bool `json:"pair_phone"`
 	MediaDownload     bool `json:"media_download"`
 	EditMessage       bool `json:"edit_message"`
+	Polls             bool `json:"polls,omitempty"`
 }
 
 const (

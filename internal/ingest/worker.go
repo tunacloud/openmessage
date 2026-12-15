@@ -607,6 +607,9 @@ func validateDecodedEvent(event bridge.Event) error {
 	if event.Receipt != nil {
 		payloads++
 	}
+	if event.PollVote != nil {
+		payloads++
+	}
 	if payloads != 1 {
 		return fmt.Errorf("event has %d payloads, want exactly one", payloads)
 	}
@@ -630,6 +633,10 @@ func validateDecodedEvent(event bridge.Event) error {
 	case bridge.EventReceipt:
 		if event.Receipt == nil {
 			return fmt.Errorf("receipt event has wrong payload")
+		}
+	case bridge.EventPollVote:
+		if event.PollVote == nil {
+			return fmt.Errorf("poll vote event has wrong payload")
 		}
 	default:
 		return fmt.Errorf("unknown event kind %q", event.Kind)
@@ -1012,6 +1019,16 @@ func (w *Worker) applyEvents(
 		}
 	}
 
+	for _, event := range events {
+		if platform != bridge.PlatformWhatsApp || event.Kind != bridge.EventPollVote || contradicted[v2keys.NormalizeRemoteConversationID(string(platform), event.PollVote.RemoteConversationID)] {
+			continue
+		}
+		applied, err := w.projectPollVote(ctx, accountID, *event.PollVote)
+		if err != nil {
+			return changed, err
+		}
+		changed = changed || applied
+	}
 	if !projected {
 		if err := w.messages.MarkInboxProcessed(ctx, inboxID, accountID); err != nil {
 			return false, err
@@ -2207,6 +2224,7 @@ func (w *Worker) messageProjection(
 
 	return sqlite.MessageProjection{
 		InboxID: inboxID,
+		Poll:    event.Poll,
 		Message: sqlite.Message{
 			MessageID:        v2keys.DeriveID("message", accountID, remoteConversationID+"\x1f"+remoteMessageID),
 			ConversationID:   conversation.ConversationID,

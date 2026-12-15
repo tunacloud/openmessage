@@ -99,6 +99,8 @@ func registerV1Routes(mux *http.ServeMux, legacy *db.Store, logger zerolog.Logge
 	mux.HandleFunc("POST /api/v1/outbox/messages", api.submitText)
 	mux.HandleFunc("POST /api/v1/outbox/media", api.submitMedia)
 	mux.HandleFunc("POST /api/v1/outbox/reactions", api.submitReaction)
+	mux.HandleFunc("POST /api/v1/conversations/{id}/polls", api.createPoll)
+	mux.HandleFunc("POST /api/v1/messages/{id}/poll-vote", api.voteInPoll)
 	mux.HandleFunc("GET /api/v1/outbox", api.listPending)
 	mux.HandleFunc("GET /api/v1/outbox/{id}", api.getDelivery)
 	mux.HandleFunc("POST /api/v1/outbox/{id}/cancel", api.cancel)

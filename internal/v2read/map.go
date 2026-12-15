@@ -180,12 +180,20 @@ func (s *Source) mapMessages(
 		return nil, fmt.Errorf("map messages: %w", err)
 	}
 	messageIDs := make([]string, 0, len(messages))
+	var pollCandidates []string
 	for _, message := range messages {
 		messageIDs = append(messageIDs, message.MessageID)
+		if platformForBridgeKey(accounts[message.AccountID].BridgeKey) == "whatsapp" {
+			pollCandidates = append(pollCandidates, message.MessageID)
+		}
 	}
 	reactions, err := s.reactions.ReactionsForMessages(context.Background(), messageIDs)
 	if err != nil {
 		return nil, fmt.Errorf("map messages: load reactions: %w", err)
+	}
+	polls, err := s.store.PollsForMessages(context.Background(), pollCandidates)
+	if err != nil {
+		return nil, fmt.Errorf("map messages: load polls: %w", err)
 	}
 	mapped := make([]*db.Message, 0, len(messages))
 	for _, message := range messages {
@@ -196,12 +204,25 @@ func (s *Source) mapMessages(
 		if err != nil {
 			return nil, err
 		}
+		if poll := polls[message.MessageID]; poll != nil {
+			dto.Poll = &db.Poll{
+				Question: poll.Question, MaxSelections: poll.MaxSelections, VoterCount: poll.VoterCount,
+				ClosesAtMS: poll.ClosesAtMS, ReadOnly: poll.ReadOnly,
+				Options: make([]db.PollOption, len(poll.Options)),
+			}
+			for i, label := range poll.Options {
+				dto.Poll.Options[i] = db.PollOption{Label: label, Votes: poll.Counts[i], Selected: poll.Selected[i]}
+			}
+		}
 		mapped = append(mapped, dto)
 	}
 	return mapped, nil
 }
 
 func (s *Source) messageVisible(message sqlite.Message) bool {
+	if message.State == sqlite.MessageStateDeleted && message.LegacySendStatus != nil && *message.LegacySendStatus == sqlite.HiddenPollVoteStatus {
+		return false
+	}
 	if message.AccountID != bridge.TelegramAccountID {
 		return true
 	}

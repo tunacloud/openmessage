@@ -54,6 +54,7 @@ type whatsAppFrameEnvelope struct {
 	PushName                string                            `json:"push_name"`
 	Mentions                map[string]string                 `json:"mentions"`
 	ProtoB64                []byte                            `json:"proto_b64"`
+	PollVote                *waE2E.PollVoteMessage            `json:"poll_vote,omitempty"`
 	ReceiptType             string                            `json:"receipt_type"`
 	MessageIDs              []string                          `json:"message_ids"`
 	Title                   string                            `json:"title,omitempty"`
@@ -224,6 +225,18 @@ func (d *WhatsAppDecoder) decodeMessageProto(
 	conversationID := whatsAppRemoteConversationID(envelope.ChatJID)
 	occurredAt := time.UnixMilli(envelope.TimestampMS)
 	sender := whatsAppIdentity(envelope.SenderJID, envelope.PushName, envelope.IsFromMe)
+	if update := whatsapplive.ExtractPollUpdate(message); update != nil {
+		if envelope.PollVote == nil {
+			return nil, nil
+		}
+		if ms := update.GetSenderTimestampMS(); ms > 0 {
+			occurredAt = time.UnixMilli(ms)
+		}
+		if vote, ok := whatsAppPollVote(conversationID, update.GetPollCreationMessageKey().GetID(), envelope.MessageID, sender, envelope.PollVote, occurredAt.UnixMilli()); ok {
+			return []bridge.Event{vote}, nil
+		}
+		return nil, nil
+	}
 
 	if reaction := whatsapplive.ExtractReactionMessage(message); reaction != nil {
 		targetID := strings.TrimSpace(reaction.GetKey().GetID())
@@ -338,6 +351,7 @@ func (d *WhatsAppDecoder) decodeMessageProto(
 			Direction:            direction,
 			Body:                 body,
 			Attachments:          attachments,
+			Poll:                 whatsapplive.ExtractPoll(message),
 			ReplyToRemoteID: strings.TrimPrefix(
 				whatsapplive.ExtractReplyToID(message),
 				"whatsapp:",
@@ -538,6 +552,9 @@ func (d *WhatsAppDecoder) decodeHistorySync(
 			for _, event := range decoded {
 				if event.Kind == bridge.EventMessage {
 					convMessages = append(convMessages, event)
+					if event.Message.Poll != nil {
+						convMessages = append(convMessages, whatsAppHistoryPollVotes(envelope, webMessage.GetPollUpdates(), aliases)...)
+					}
 				}
 			}
 		}

@@ -445,7 +445,7 @@ func APIHandlerWithOptions(store *db.Store, cli *client.Client, logger zerolog.L
 		}
 		whatsAppGIFReady, whatsAppAnimatedWebPReady := opts.whatsAppMediaReady()
 		canSendWhatsAppMedia := opts.SendWhatsAppMedia != nil || opts.SendWhatsAppMediaContext != nil || (opts.V2 != nil && opts.V2Primary)
-		v2SupportsEdit := func(platform bridge.Platform) bool {
+		v2Supports := func(platform bridge.Platform, supported func(bridge.CapabilitySet) bool) bool {
 			if opts.V2 == nil || !opts.V2Primary || opts.V2.V2Store == nil || opts.V2.Registry == nil {
 				return false
 			}
@@ -458,12 +458,13 @@ func APIHandlerWithOptions(store *db.Store, cli *client.Client, logger zerolog.L
 					continue
 				}
 				snap, ok := opts.V2.Registry.Snapshot(acct.AccountID)
-				if ok && snap.Platform == platform && opts.V2.Registry.Capabilities(acct.AccountID).EditMessage {
+				if ok && snap.Platform == platform && supported(opts.V2.Registry.Capabilities(acct.AccountID)) {
 					return true
 				}
 			}
 			return false
 		}
+		edits := func(caps bridge.CapabilitySet) bool { return caps.EditMessage }
 		payload["capabilities"] = map[string]any{
 			"google": map[string]bool{
 				"status":       opts.GoogleStatus != nil,
@@ -478,7 +479,8 @@ func APIHandlerWithOptions(store *db.Store, cli *client.Client, logger zerolog.L
 				"qr":             opts.WhatsAppQRCode != nil,
 				"avatar":         opts.WhatsAppAvatar != nil,
 				"send_text":      opts.SendWhatsAppText != nil,
-				"edit_message":   (!opts.V2Primary && opts.EditWhatsAppMessage != nil) || v2SupportsEdit(bridge.PlatformWhatsApp),
+				"edit_message":   (!opts.V2Primary && opts.EditWhatsAppMessage != nil) || v2Supports(bridge.PlatformWhatsApp, edits),
+				"polls":          v2Supports(bridge.PlatformWhatsApp, func(caps bridge.CapabilitySet) bool { return caps.Polls }),
 				"send_media":     opts.SendWhatsAppMedia != nil || opts.SendWhatsAppMediaContext != nil,
 				"send_gif":       canSendWhatsAppMedia && whatsAppGIFReady(),
 				"animated_webp":  canSendWhatsAppMedia && whatsAppAnimatedWebPReady(),
@@ -492,7 +494,7 @@ func APIHandlerWithOptions(store *db.Store, cli *client.Client, logger zerolog.L
 				"unpair":         opts.UnpairSignal != nil,
 				"qr":             opts.SignalQRCode != nil,
 				"send_text":      opts.SendSignalText != nil,
-				"edit_message":   (!opts.V2Primary && opts.EditSignalMessage != nil) || v2SupportsEdit(bridge.PlatformSignal),
+				"edit_message":   (!opts.V2Primary && opts.EditSignalMessage != nil) || v2Supports(bridge.PlatformSignal, edits),
 				"send_media":     opts.SendSignalMedia != nil,
 				"send_reaction":  opts.SendSignalReaction != nil,
 				"download_media": opts.DownloadSignalMedia != nil,

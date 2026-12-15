@@ -80,6 +80,7 @@ type Message struct {
 	TranscribedAtMS int64  `json:"transcribed_at_ms,omitempty"`
 	TranscriptModel string `json:"transcript_model,omitempty"`
 	Edited          bool   `json:"edited,omitempty"`
+	Poll            *Poll  `json:"poll,omitempty"`
 
 	// MediaUnavailable is why the attachment cannot be downloaded: a
 	// download attempt found its platform client has no copy. Empty when it

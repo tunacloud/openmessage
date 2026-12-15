@@ -103,6 +103,7 @@ type MessageProjection struct {
 	InboxID     string
 	Message     Message
 	Attachments []MessageAttachment
+	Poll        *bridge.Poll
 }
 
 // MessageRepository owns durable inbox ingestion and normalized projection.
@@ -620,6 +621,9 @@ func (r *MessageRepository) ImportMessage(
 	if err := r.recordProjectionAttachments(ctx, tx, message, projection.Attachments, "import message"); err != nil {
 		return err
 	}
+	if err := recordPoll(ctx, tx, message, projection.Poll); err != nil {
+		return err
+	}
 
 	if err := tx.Commit(); err != nil {
 		if isSQLiteConstraint(err) {
@@ -707,6 +711,9 @@ func (r *MessageRepository) InsertHistoricalMessage(
 				err,
 			)
 		}
+	}
+	if err := recordPoll(ctx, tx, message, projection.Poll); err != nil {
+		return false, err
 	}
 	if err := tx.Commit(); err != nil {
 		if isSQLiteConstraint(err) {
@@ -823,6 +830,9 @@ func (r *MessageRepository) ProjectMessage(
 		return err
 	}
 	if err := r.recordProjectionAttachments(ctx, tx, message, projection.Attachments, "project message"); err != nil {
+		return err
+	}
+	if err := recordPoll(ctx, tx, message, projection.Poll); err != nil {
 		return err
 	}
 
